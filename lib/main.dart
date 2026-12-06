@@ -15,6 +15,8 @@ import 'document_find.dart';
 import 'document_history.dart';
 import 'find_preview.dart';
 import 'task_list.dart';
+import 'formatting_toolbar.dart';
+import 'markdown_formatting.dart';
 
 // Use installed Windows fonts; do not redistribute Segoe UI font files.
 const _readingFont = 'H2Readmd Segoe UI';
@@ -230,6 +232,19 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   final _replacementKey = GlobalKey();
   final _previewKey = GlobalKey();
   late final DocumentHistory _documentUndo;
+  late final FormattingSession _formatting;
+
+  void _format(InlineFormat command, FormatTarget target) {
+    if (_handlingExit || _exitCommitted || _view == ViewMode.preview) return;
+    try {
+      final next = _formatting.execute(command, target);
+      if (next == null) return;
+      _documentUndo.replace(next);
+      _editorFocus.requestFocus();
+    } on FormatUnavailable catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.reason)));
+    }
+  }
   bool _panelOpen = false;
   bool _replaceMode = false;
   bool _returnToPreview = false;
@@ -326,6 +341,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   }
 
   void _setView(ViewMode mode, {bool resetSplit = false}) {
+    if (Platform.isWindows) _formatting.setEditable(mode != ViewMode.preview);
     setState(() {
       _view = mode;
       if (resetSplit) _editorFraction = .5;
@@ -455,7 +471,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     _savedText = widget.initialText;
     _controller.text = widget.initialText;
     _lastDocumentValue = _controller.value;
-    if (Platform.isWindows) _documentUndo = DocumentHistory(_controller);
+    if (Platform.isWindows) {
+      _documentUndo = DocumentHistory(_controller);
+      _formatting = FormattingSession(_controller);
+    }
     _controller.addListener(_changed);
     _editorFocus.addListener(_trackImeGeometry);
     _queryFocus.addListener(_trackImeGeometry);
@@ -534,7 +553,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   void dispose() {
     if (Platform.isWindows) windowManager.removeListener(this);
     _controller.removeListener(_changed);
-    if (Platform.isWindows) _documentUndo.dispose();
+    if (Platform.isWindows) {
+      _formatting.dispose();
+      _documentUndo.dispose();
+    }
     _controller.dispose();
     _query.dispose();
     _replacement.dispose();
@@ -831,7 +853,22 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     final documentEditor = Actions(actions: {
       UndoTextIntent: CallbackAction<UndoTextIntent>(onInvoke: (_) => _documentUndo.undo()),
       RedoTextIntent: CallbackAction<RedoTextIntent>(onInvoke: (_) => _documentUndo.redo()),
-    }, child: editor);
+    }, child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
+      final keys = HardwareKeyboard.instance;
+      if (!_editorFocus.hasFocus || _view == ViewMode.preview || !keys.isControlPressed ||
+          keys.isAltPressed || keys.isShiftPressed || keys.isMetaPressed ||
+          !_controller.value.composing.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
+      final command = switch (event.logicalKey) {
+        LogicalKeyboardKey.keyB => InlineFormat.bold,
+        LogicalKeyboardKey.keyI => InlineFormat.italic,
+        _ => null,
+      };
+      if (command == null) return KeyEventResult.ignored;
+      if (event is KeyDownEvent) _format(command, _formatting.target);
+      return KeyEventResult.handled;
+    }, child: editor));
     return Scrollbar(
       controller: _editorScrollController,
       scrollbarOrientation: ScrollbarOrientation.right,
@@ -1033,8 +1070,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant))),
         child: LayoutBuilder(builder: (context, constraints) {
           final width = constraints.maxWidth;
-          final compact = width < 420;
-          final menuViews = width < 300;
+          // Reserve at least one format slot alongside all file actions.
+          final compact = width < 432;
+          final menuViews = width < 322;
           final actionSize = compact ? 36.0 : 40.0;
           Widget action(String tip, IconData icon, VoidCallback? callback) => SizedBox(
             width: actionSize, height: 40,
@@ -1054,7 +1092,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                     child: Text(['分栏', '编辑', '预览'][mode.index]))).toList(),
                 )
               : _viewControl(compact: compact)),
-            const Spacer(),
+            Expanded(child: FormattingToolbar(session: _formatting, onCommand: _format, slot: actionSize)),
             action('新建', Icons.note_add_outlined, _newFile),
             action('打开', Icons.folder_open_outlined, _open),
             action('保存', Icons.save_outlined, _busy ? null : () => _save()),
@@ -1064,9 +1102,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
           // Keep file actions visible; only exceptionally small windows scale.
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: width < 208
+            child: width < 232
                 ? FittedBox(fit: BoxFit.scaleDown,
-                    child: SizedBox(width: 192, height: 40, child: controls))
+                    child: SizedBox(width: 216, height: 40, child: controls))
                 : controls,
           );
         }),

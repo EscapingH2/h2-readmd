@@ -57,6 +57,86 @@ void main() {
         matching: find.textContaining(text, findRichText: true),
       );
 
+  Future<void> ctrl(WidgetTester t, LogicalKeyboardKey key) async {
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(key);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Inline commands share state, preserve reverse selection and undo separately', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '前 中文 后'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final c = field.controller!;
+    field.focusNode!.requestFocus();
+    c.selection = const TextSelection(baseOffset: 4, extentOffset: 2);
+    await t.pump();
+    final preview = t.widget<SliverGptMarkdown>(find.byType(SliverGptMarkdown));
+    c.selection = const TextSelection(baseOffset: 3, extentOffset: 2);
+    await t.pump();
+    expect(t.widget<SliverGptMarkdown>(find.byType(SliverGptMarkdown)), same(preview));
+    c.selection = const TextSelection(baseOffset: 4, extentOffset: 2);
+    await ctrl(t, LogicalKeyboardKey.keyB);
+    expect(c.text, '前 **中文** 后');
+    expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
+    final bold = find.widgetWithText(IconButton, 'B');
+    expect(t.widget<IconButton>(bold).isSelected, isTrue);
+    await ctrl(t, LogicalKeyboardKey.keyI);
+    expect(c.text, '前 ***中文*** 后');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.text, '前 **中文** 后');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.text, '前 中文 后');
+    expect(c.selection, const TextSelection(baseOffset: 4, extentOffset: 2));
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(c.text, '前 **中文** 后');
+    await t.tap(bold);
+    await t.pumpAndSettle();
+    expect(c.text, '前 中文 后');
+    expect(field.focusNode!.hasFocus, isTrue);
+    c.value = const TextEditingValue(text: '前 拼 后', selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 2, end: 3));
+    await t.pump();
+    final composing = c.value;
+    expect(t.widget<IconButton>(bold).onPressed, isNull);
+    await ctrl(t, LogicalKeyboardKey.keyB);
+    expect(c.value, composing);
+    expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Format overflow uses the editor selection and preview mode is read-only', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '普通任务'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    field.focusNode!.requestFocus();
+    final c = field.controller!;
+    c.selection = const TextSelection(baseOffset: 4, extentOffset: 2);
+    await t.binding.setSurfaceSize(const Size(240, 600));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('格式'));
+    await t.pumpAndSettle();
+    await t.tapAt(t.getCenter(find.textContaining('删除线').last));
+    await t.pumpAndSettle();
+    expect(c.text, '普通~~任务~~');
+    expect(c.selection.textInside(c.text), '任务');
+    expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
+    expect(field.focusNode!.hasFocus, isTrue);
+    await t.tap(find.byTooltip('格式'));
+    await t.pumpAndSettle();
+    c.value = const TextEditingValue(text: '新正文', selection: TextSelection.collapsed(offset: 2));
+    await t.pump();
+    await t.tapAt(t.getCenter(find.textContaining('加粗').last));
+    await t.pumpAndSettle();
+    expect(c.text, '新正文');
+    await t.binding.setSurfaceSize(const Size(1200, 800));
+    await t.pumpAndSettle();
+    await t.tap(find.text('预览'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(find.widgetWithText(IconButton, 'B')).onPressed, isNull);
+    await ctrl(t, LogicalKeyboardKey.keyI);
+    expect(c.text, '新正文');
+    expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
   for (final brightness in Brightness.values) {
     testWidgets('Task list markers, formatting and nesting in ${brightness.name}', (tester) async {
       tester.platformDispatcher.platformBrightnessTestValue = brightness;

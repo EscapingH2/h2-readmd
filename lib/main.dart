@@ -14,6 +14,7 @@ import 'startup_arguments.dart';
 import 'document_find.dart';
 import 'document_history.dart';
 import 'find_preview.dart';
+import 'task_list.dart';
 
 // Use installed Windows fonts; do not redistribute Segoe UI font files.
 const _readingFont = 'H2Readmd Segoe UI';
@@ -954,29 +955,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                           )
                         : null,
                     onLinkTap: _openLink,
-                    // The package's Checkbox uses material_ui.Material, which
-                    // is a different type from Flutter's Material. Read-only
-                    // icons need neither Material ancestor nor tap callbacks.
-                    checkboxBuilder: (context, checked, content, style) => Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Semantics(
-                          checked: checked,
-                          child: ExcludeSemantics(
-                            child: Icon(
-                              checked
-                                  ? Icons.check_box_outlined
-                                  : Icons.check_box_outline_blank,
-                              size: 20,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(child: content),
-                      ],
-                    ),
+                    checkboxBuilder: buildTaskCheckbox,
+                    unOrderedListBuilder: buildTaskAwareListItem,
                   ),
                 ),
               ),

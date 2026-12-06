@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:gpt_markdown/custom_widgets/unordered_ordered_list.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:markdown_reader/main.dart';
 import 'package:markdown_reader/find_preview.dart';
@@ -55,6 +56,69 @@ void main() {
         of: find.byType(SliverGptMarkdown),
         matching: find.textContaining(text, findRichText: true),
       );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('Task list markers, formatting and nesting in ${brightness.name}', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      const source = '- plain\n- [ ] **Pending**\n  - [X] *Nested*\n'
+          '- [x] `code` [link](https://example.com)\n\n1. numbered';
+      await startApp(tester, const MarkdownApp(initialText: source));
+      final editor = tester.widget<TextField>(find.byType(TextField)).controller!;
+      for (final mode in ['分栏', '预览']) {
+        if (mode == '预览') {
+          await tester.tap(find.text(mode));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+        final boxes = find.byType(Checkbox);
+        final widgets = tester.widgetList<Checkbox>(boxes);
+        expect(widgets.map((w) => w.value), [false, true, true]);
+        expect(widgets.every((w) => w.onChanged == null), isTrue);
+        final scheme = Theme.of(tester.element(boxes.first)).colorScheme;
+        expect(scheme.brightness, brightness);
+        expect(widgets.last.checkColor, scheme.surface);
+        expect(widgets.last.fillColor!.resolve({}), scheme.onSurface);
+        expect(tester.getTopLeft(boxes.at(1)).dx, greaterThan(tester.getTopLeft(boxes.first).dx));
+        expect(find.byType(UnorderedListView), findsOneWidget);
+        expect(find.byType(OrderedListView), findsOneWidget);
+        InlineSpan rendered(String text) => tester.widget<RichText>(
+          find.descendant(of: find.byType(SliverGptMarkdown), matching:
+            find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith(text))),
+        ).text;
+        expect(rendered('Pending').getSpanForPosition(const TextPosition(offset: 1))
+            ?.style?.fontWeight, FontWeight.bold);
+        expect(rendered('Nested').getSpanForPosition(const TextPosition(offset: 1))
+            ?.style?.fontStyle, FontStyle.italic);
+        final formatted = rendered('code link');
+        expect(collectInlineCodeRuns(formatted).single.end, 4);
+        expect(collectInlineTapRuns(formatted).single.onTap, isNotNull);
+        await tester.tap(boxes.first);
+        await tester.pump();
+        expect(editor.text, source);
+        expect(tester.widget<Checkbox>(boxes.first).value, isFalse);
+      }
+    });
+  }
+
+  testWidgets('Task list source edits update the marker and Ctrl+F finds the label', (tester) async {
+    await startApp(tester, const MarkdownApp(initialText: '- [ ] Target'));
+    final field = find.byType(TextField);
+    await tester.enterText(field, '- [x] Updated');
+    await tester.pumpAndSettle();
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    final editor = tester.widget<TextField>(field);
+    editor.controller!.selection = const TextSelection(baseOffset: 6, extentOffset: 13);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    final painter = tester.widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((p) => p.foregroundPainter).whereType<PreviewFindPainter>().single;
+    expect(painter.currentGlyphBox(), isNotNull);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Windows caret updates work with input tracing on or off', (tester) async {
     const channel = MethodChannel('h2readmd/desktop_input');

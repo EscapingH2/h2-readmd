@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,8 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:gpt_markdown/custom_widgets/unordered_ordered_list.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:markdown_reader/main.dart';
+import 'package:markdown_reader/editor_controls.dart';
+import 'package:markdown_reader/markdown_formatting.dart';
 import 'package:markdown_reader/find_preview.dart';
 import 'package:markdown_reader/document_find.dart';
 import 'package:markdown_reader/document_history.dart';
@@ -72,7 +75,7 @@ void main() {
     c.selection = const TextSelection(baseOffset: 8, extentOffset: 2);
     final original = c.value;
     await t.pumpAndSettle();
-    final code = find.widgetWithText(IconButton, '{ }');
+    final code = find.byKey(const ValueKey(BlockFormat.codeBlock));
     await t.tap(code);
     await t.pumpAndSettle();
     final wrapped = c.value;
@@ -107,7 +110,7 @@ void main() {
     await t.tap(find.text('预览'));
     await t.pumpAndSettle();
     expect(t.widget<IconButton>(code).onPressed,isNull);
-    expect(t.widget<IconButton>(find.widgetWithText(IconButton, '―')).onPressed,isNull);
+    expect(t.widget<IconButton>(find.byKey(const ValueKey(BlockFormat.rule))).onPressed,isNull);
   }, skip: !Platform.isWindows);
 
   testWidgets('Block toolbar tracks mixed headings and applies one undoable task assignment', (t) async {
@@ -119,7 +122,7 @@ void main() {
     await t.pumpAndSettle();
     final heading = find.byTooltip('段落样式');
     final width = t.getSize(heading).width;
-    final arrow = find.descendant(of: heading, matching: find.text('▾'));
+    final arrow = find.descendant(of: heading, matching: find.byWidgetPredicate((w)=>w is EditorIcon && w.symbol == EditorSymbol.down));
     final arrowPosition = t.getCenter(arrow);
     expect(find.text('标题1'), findsOneWidget);
     c.selection = TextSelection(baseOffset:c.text.length,extentOffset:0);
@@ -143,7 +146,7 @@ void main() {
     c.value = const TextEditingValue(text:'- [X] 甲\n- 乙',
         selection: TextSelection(baseOffset:0,extentOffset:11));
     await t.pumpAndSettle();
-    final task = find.widgetWithText(IconButton,'☑');
+    final task = find.byKey(const ValueKey(BlockFormat.task));
     expect(find.text('正文'), findsOneWidget);
     expect(t.getCenter(arrow), arrowPosition);
     expect(t.widget<IconButton>(task).isSelected,isFalse);
@@ -169,7 +172,7 @@ void main() {
     c.selection = TextSelection(baseOffset: c.text.length, extentOffset: 0);
     await t.pumpAndSettle();
     final add = find.byTooltip('增加一级引用');
-    final button = find.widgetWithText(IconButton, '❝');
+    final button = find.byKey(const ValueKey(BlockFormat.quote));
     expect(t.widget<IconButton>(button).isSelected, isFalse);
     await t.tap(add);
     await t.pumpAndSettle();
@@ -226,7 +229,7 @@ void main() {
     await ctrl(t, LogicalKeyboardKey.keyB);
     expect(c.text, '前 **中文** 后');
     expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
-    final bold = find.widgetWithText(IconButton, 'B');
+    final bold = find.byKey(const ValueKey(InlineFormat.bold));
     expect(t.widget<IconButton>(bold).isSelected, isTrue);
     await ctrl(t, LogicalKeyboardKey.keyI);
     expect(c.text, '前 ***中文*** 后');
@@ -278,7 +281,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('预览'));
     await t.pumpAndSettle();
-    expect(t.widget<IconButton>(find.widgetWithText(IconButton, 'B')).onPressed, isNull);
+    expect(t.widget<IconButton>(find.byKey(const ValueKey(InlineFormat.bold))).onPressed, isNull);
     await ctrl(t, LogicalKeyboardKey.keyI);
     expect(c.text, '新正文');
     expect(t.takeException(), isNull);
@@ -595,22 +598,40 @@ void main() {
       await startApp(tester, const MarkdownApp());
 
       Brightness displayed() => Theme.of(tester.element(find.byType(Scaffold))).brightness;
-      Future<void> toggle() async {
+      Future<void> choose(String name) async {
         await tester.tap(find.byTooltip('更多'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('切换浅色／深色'));
+        await tester.tapAt(tester.getCenter(find.text(name)));
         await tester.pumpAndSettle();
       }
 
       expect(displayed(), brightness);
-      await toggle();
+      await choose(brightness == Brightness.dark ? '浅色' : '深色');
       expect(displayed(), brightness == Brightness.dark ? Brightness.light : Brightness.dark);
-      await toggle();
+      tester.platformDispatcher.platformBrightnessTestValue = brightness == Brightness.dark ? Brightness.light : Brightness.dark;
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      expect(displayed(),brightness == Brightness.dark ? Brightness.light : Brightness.dark);
+      await choose('跟随系统');
+      expect(displayed(), brightness);
+      tester.platformDispatcher.platformBrightnessTestValue = brightness == Brightness.dark ? Brightness.light : Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(displayed(), brightness == Brightness.dark ? Brightness.light : Brightness.dark);
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
       expect(displayed(), brightness);
       await tester.pumpWidget(const SizedBox.shrink());
     }, skip: !Platform.isWindows);
 
     testWidgets('Find paints readable preview text and both chevrons in $brightness', (tester) async {
+      // Asset decoding uses an isolate. Finish it before advancing the widget
+      // test's virtual clock and sampling the composited pixels.
+      await tester.runAsync(() async {
+        for (final arrow in [EditorSymbol.up, EditorSymbol.down]) {
+          await SvgAssetLoader('assets/lucide/${arrow.asset}.svg').loadBytes(null);
+        }
+      });
       tester.platformDispatcher.platformBrightnessTestValue = brightness;
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
       await tester.binding.setSurfaceSize(const Size(1200, 800));

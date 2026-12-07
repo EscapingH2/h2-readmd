@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'markdown_formatting.dart';
+import 'editor_ui_theme.dart';
+import 'editor_controls.dart';
 
 typedef FormatTarget = ({int revision, TextEditingValue value});
 
@@ -103,12 +105,6 @@ extension FormatPresentation on InlineFormat {
         InlineFormat.strike => '删除线',
         InlineFormat.code => '行内代码',
       };
-  String get glyph => switch (this) {
-        InlineFormat.bold => 'B',
-        InlineFormat.italic => 'I',
-        InlineFormat.strike => 'S',
-        InlineFormat.code => '<>',
-      };
   String get hint => '$label  $marker文字$marker';
 }
 
@@ -139,7 +135,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         const headingWidth = 86.0;
-        const arrowWidth = 24.0;
+        const arrowWidth = 32.0;
         const groupGap = 6.0;
         final groupWidth = slot + 1 + arrowWidth + groupGap;
         final full = box.maxWidth >= headingWidth + slot * 8 + groupWidth * 2;
@@ -201,56 +197,49 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 ? toolbar.sectionEnabled
                 : block.reason == null &&
                     (f != BlockFormat.toggle || block.hasTask);
-            const radius = BorderRadius.all(Radius.circular(6));
-            final outline = RoundedRectangleBorder(
-                borderRadius: radius,
-                side: BorderSide(color: scheme.outlineVariant));
-            const arrow = SizedBox(width: 18, child: Center(child: Text('▾')));
+            final outline = EditorUi.outline(context);
+            const arrow = EditorIcon(EditorSymbol.down, size: 14);
             Widget menu(String tooltip, Widget face, double width,
                 List<FormatCommand> commands,
-                {double height = 40}) {
+                {double height = EditorUi.target}) {
               final available = commands.any((f) =>
                   f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat));
               final color = available
                   ? scheme.onSurface
                   : Theme.of(context).disabledColor;
-              return SizedBox(
+              return EditorMenu<FormatCommand>(
                   width: width,
                   height: height,
-                  child: PopupMenuButton<FormatCommand>(
-                    tooltip: available
-                        ? tooltip
-                        : '$tooltip · ${block.reason ?? state.reason ?? protectedFormat}',
-                    requestFocus: false,
-                    enabled: available,
-                    padding: EdgeInsets.zero,
-                    child: DefaultTextStyle.merge(
+                  tip: available
+                      ? tooltip
+                      : '$tooltip · ${block.reason ?? state.reason ?? protectedFormat}',
+                  enabled: available,
+                  face: DefaultTextStyle.merge(
                       style: TextStyle(fontSize: 13, color: color),
-                      child: face,
-                    ),
-                    itemBuilder: (_) {
-                      _menu = _takeTarget();
-                      return [
-                        for (final f in commands)
-                          CheckedPopupMenuItem(
-                              value: f,
-                              checked: f is InlineFormat
-                                  ? active(f)
-                                  : blockActive(f as BlockFormat),
-                              enabled: f is InlineFormat
-                                  ? enabled(f)
-                                  : canBlock(f as BlockFormat),
-                              child: Text(f is InlineFormat
-                                  ? tip(f)
-                                  : labels[(f as BlockFormat).index]))
-                      ];
-                    },
-                    onSelected: (f) {
-                      final target = _menu;
-                      _menu = null;
-                      if (target != null) widget.onCommand(f, target);
-                    },
-                  ));
+                      child: face),
+                  items: (context) {
+                    _menu = _takeTarget();
+                    return [
+                      for (final f in commands)
+                        editorChoice(
+                            context,
+                            f,
+                            f is InlineFormat
+                                ? tip(f)
+                                : labels[(f as BlockFormat).index],
+                            selected: f is InlineFormat
+                                ? active(f)
+                                : blockActive(f as BlockFormat),
+                            enabled: f is InlineFormat
+                                ? enabled(f)
+                                : canBlock(f as BlockFormat))
+                    ];
+                  },
+                  onSelected: (f) {
+                    final target = _menu;
+                    _menu = null;
+                    if (target != null) widget.onCommand(f, target);
+                  });
             }
 
             final headings = BlockFormat.values.take(7);
@@ -263,56 +252,31 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
               BlockFormat.decreaseQuote,
               BlockFormat.clearQuote
             ];
-            Widget blockButton(BlockFormat f, String glyph, {bool split = false}) =>
-                SizedBox(
-                    width: slot,
-                    height: 40,
-                    child: IconButton(
-                        tooltip: f.section && toolbar.sectionEnabled
-                            ? labels[f.index]
-                            : block.reason ?? labels[f.index],
-                        isSelected: blockActive(f),
-                        padding: EdgeInsets.zero,
-                        style: ButtonStyle(
-                            shape: split
-                                ? const WidgetStatePropertyAll(
-                                    RoundedRectangleBorder())
+            Widget blockButton(BlockFormat f, EditorSymbol symbol) => SizedBox(
+                width: slot,
+                child: Center(
+                    child: SizedBox.square(
+                        dimension: EditorUi.target,
+                        child: EditorAction(
+                            buttonKey: ValueKey(f),
+                            tip: canBlock(f)
+                                ? labels[f.index]
+                                : '${labels[f.index]} · ${block.reason ?? protectedFormat}',
+                            selected: blockActive(f),
+                            onPressed: canBlock(f)
+                                ? () => widget.onCommand(f, _takeTarget())
                                 : null,
-                            backgroundColor: WidgetStateProperty.resolveWith(
-                                (s) => s.contains(WidgetState.selected)
-                                    ? scheme.secondaryContainer
-                                    : null)),
-                        icon: Text(glyph,
-                            style: TextStyle(
-                                fontSize: 18,
-                                color: canBlock(f)
-                                    ? scheme.onSurface
-                                    : Theme.of(context).disabledColor)),
-                        onPressed: canBlock(f) ? () => widget.onCommand(f, _takeTarget()) : null));
-            Widget splitButton(BlockFormat f, String glyph, String tooltip,
-                    List<BlockFormat> actions) =>
+                            child: EditorIcon(symbol)))));
+            Widget splitButton(BlockFormat f, EditorSymbol symbol,
+                    String tooltip, List<BlockFormat> actions) =>
                 Padding(
-                  padding: const EdgeInsets.only(left: groupGap),
-                  child: Material(
-                    color: Colors.transparent,
-                    shape: outline,
-                    clipBehavior: Clip.antiAlias,
+                    padding: const EdgeInsets.only(left: groupGap),
                     child: SizedBox(
-                        height: 34,
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          blockButton(f, glyph, split: true),
-                          VerticalDivider(
-                              width: 1,
-                              thickness: 1,
-                              indent: 4,
-                              endIndent: 4,
-                              color: scheme.outlineVariant),
-                          menu(tooltip, const Center(child: arrow), arrowWidth,
-                              actions,
-                              height: 34),
-                        ])),
-                  ),
-                );
+                        height: EditorUi.target,
+                        child: EditorSplitButton(
+                            action: blockButton(f, symbol),
+                            menu: menu(tooltip, arrow, arrowWidth, actions,
+                                height: EditorUi.target))));
             return TextFieldTapRegion(
                 child: Listener(
                     onPointerDown: (_) => _pressed = session.target,
@@ -330,21 +294,9 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                               clipBehavior: Clip.antiAlias,
                               child: menu(
                                   '段落样式',
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                        left: 9, right: 5),
-                                    child: Row(children: [
-                                      Expanded(
-                                          child: Text(
-                                              block.heading == null
-                                                  ? ''
-                                                  : labels[block.heading!],
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              textAlign: TextAlign.left)),
-                                      arrow,
-                                    ]),
-                                  ),
+                                  EditorDropdownFace(block.heading == null
+                                      ? ''
+                                      : labels[block.heading!]),
                                   headingWidth,
                                   headings.toList(),
                                   height: 34),
@@ -352,53 +304,39 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                           for (final f in InlineFormat.values.take(visible))
                             SizedBox(
                                 width: slot,
-                                height: 40,
-                                child: IconButton(
-                                  iconSize: 20,
-                                  padding: EdgeInsets.zero,
-                                  tooltip: tip(f),
-                                  isSelected: active(f),
-                                  icon: ExcludeSemantics(
-                                      child: Text(f.glyph,
-                                          style: TextStyle(
-                                            fontSize: 18,
-                                            height: 1,
-                                            fontFamily: f == InlineFormat.italic
-                                                ? 'Georgia'
-                                                : 'Segoe UI',
-                                            fontWeight: f == InlineFormat.bold
-                                                ? FontWeight.bold
-                                                : FontWeight.w500,
-                                            fontStyle: f == InlineFormat.italic
-                                                ? FontStyle.italic
-                                                : FontStyle.normal,
-                                            decoration: f == InlineFormat.strike
-                                                ? TextDecoration.lineThrough
+                                child: Center(
+                                    child: SizedBox.square(
+                                        dimension: EditorUi.target,
+                                        child: EditorAction(
+                                            buttonKey: ValueKey(f),
+                                            tip: tip(f),
+                                            selected: active(f),
+                                            onPressed: enabled(f)
+                                                ? () => widget.onCommand(
+                                                    f, _takeTarget())
                                                 : null,
-                                            color: enabled(f)
-                                                ? scheme.onSurface
-                                                : Theme.of(context)
-                                                    .disabledColor,
-                                          ))),
-                                  style: ButtonStyle(
-                                      backgroundColor:
-                                          WidgetStateProperty.resolveWith((s) =>
-                                              s.contains(WidgetState.selected)
-                                                  ? scheme.secondaryContainer
-                                                  : null)),
-                                  onPressed: enabled(f)
-                                      ? () => widget.onCommand(f, _takeTarget())
-                                      : null,
-                                )),
+                                            child: EditorIcon(switch (f) {
+                                              InlineFormat.bold =>
+                                                EditorSymbol.bold,
+                                              InlineFormat.italic =>
+                                                EditorSymbol.italic,
+                                              InlineFormat.strike =>
+                                                EditorSymbol.strike,
+                                              InlineFormat.code =>
+                                                EditorSymbol.code,
+                                            }))))),
                           if (full) ...[
-                            blockButton(BlockFormat.bullet, '• ≡'),
-                            blockButton(BlockFormat.ordered, '1.'),
-                            splitButton(
-                                BlockFormat.task, '☑', '任务状态', taskStates),
-                            splitButton(
-                                BlockFormat.quote, '❝', '引用选项', quoteActions),
-                            blockButton(BlockFormat.codeBlock, '{ }'),
-                            blockButton(BlockFormat.rule, '―'),
+                            blockButton(
+                                BlockFormat.bullet, EditorSymbol.bullet),
+                            blockButton(
+                                BlockFormat.ordered, EditorSymbol.ordered),
+                            splitButton(BlockFormat.task, EditorSymbol.task,
+                                '任务状态', taskStates),
+                            splitButton(BlockFormat.quote, EditorSymbol.quote,
+                                '引用选项', quoteActions),
+                            blockButton(
+                                BlockFormat.codeBlock, EditorSymbol.block),
+                            blockButton(BlockFormat.rule, EditorSymbol.rule),
                           ] else
                             menu('格式', const Center(child: Text('格式')), slot, [
                               ...InlineFormat.values.skip(visible),

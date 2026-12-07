@@ -10,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:material_ui/material_ui.dart' as markdown_ui;
 
+import 'editor_ui_theme.dart';
+import 'editor_controls.dart';
 import 'startup_arguments.dart';
 import 'document_find.dart';
 import 'document_history.dart';
@@ -71,43 +73,6 @@ Future<void> _loadWindowsChineseFont() async {
   } catch (error) {
     debugPrint('Chinese font unavailable; using system fallback: $error');
   }
-}
-
-ThemeData _neutralTheme(Brightness brightness) {
-  final dark = brightness == Brightness.dark;
-  final surface = Color(dark ? 0xFF202020 : 0xFFFFFFFF);
-  final text = Color(dark ? 0xFFECECEC : 0xFF242424);
-  final secondary = Color(dark ? 0xFFB0B0B0 : 0xFF707070);
-  final container = Color(dark ? 0xFF292929 : 0xFFF7F7F8);
-  final border = Color(dark ? 0xFF414141 : 0xFFE5E5E5);
-  final selected = Color(dark ? 0xFF3A3A3A : 0xFFE8E8E8);
-  final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF777777), brightness: brightness).copyWith(
-    primary: text, onPrimary: surface,
-    secondary: text, onSecondary: surface,
-    tertiary: text, onTertiary: surface,
-    primaryContainer: selected, onPrimaryContainer: text,
-    secondaryContainer: selected, onSecondaryContainer: text,
-    tertiaryContainer: selected, onTertiaryContainer: text,
-    surface: surface, onSurface: text, onSurfaceVariant: secondary,
-    surfaceContainerLowest: surface, surfaceContainerLow: container,
-    surfaceContainer: container, surfaceContainerHigh: container,
-    surfaceContainerHighest: selected,
-    outline: border, outlineVariant: border, surfaceTint: Colors.transparent,
-  );
-  return ThemeData(
-    useMaterial3: true, colorScheme: scheme,
-    fontFamily: _readingFont, fontFamilyFallback: _readingFallback, scaffoldBackgroundColor: surface,
-    dividerColor: border,
-    appBarTheme: AppBarTheme(
-      backgroundColor: Color(dark ? 0xFF262626 : 0xFFF5F5F5),
-      foregroundColor: text, elevation: 0, scrolledUnderElevation: 0,
-      surfaceTintColor: Colors.transparent,
-    ),
-    textSelectionTheme: TextSelectionThemeData(
-      cursorColor: text, selectionColor: text.withValues(alpha: 0.18),
-      selectionHandleColor: text,
-    ),
-  );
 }
 
 const _windowsBodyStyle = TextStyle(
@@ -172,12 +137,12 @@ class _MarkdownAppState extends State<MarkdownApp> {
         title: 'H2 Readmd',
         debugShowCheckedModeBanner: false,
         themeMode: mode,
-        theme: Platform.isWindows ? _neutralTheme(Brightness.light) : ThemeData(
+        theme: Platform.isWindows ? editorTheme(Brightness.light,_readingFont,_readingFallback) : ThemeData(
           useMaterial3: true,
           colorSchemeSeed: Colors.blueGrey,
           fontFamily: Platform.isWindows ? 'Microsoft YaHei' : null,
         ),
-        darkTheme: Platform.isWindows ? _neutralTheme(Brightness.dark) : ThemeData(
+        darkTheme: Platform.isWindows ? editorTheme(Brightness.dark,_readingFont,_readingFallback) : ThemeData(
           useMaterial3: true,
           brightness: Brightness.dark,
           colorSchemeSeed: Colors.blueGrey,
@@ -188,10 +153,7 @@ class _MarkdownAppState extends State<MarkdownApp> {
           initialVersion: widget.initialVersion,
           initialText: widget.initialText,
           startupError: widget.startupError,
-          onThemeToggle: () => setState(() {
-            mode = Theme.of(editorContext).brightness == Brightness.dark
-                ? ThemeMode.light : ThemeMode.dark;
-          }),
+          themeMode: mode, onThemeSelected: (value) => setState(() => mode = value),
         )),
       );
 }
@@ -199,9 +161,10 @@ class _MarkdownAppState extends State<MarkdownApp> {
 enum ViewMode { both, editor, preview }
 
 class EditorPage extends StatefulWidget {
-  const EditorPage({super.key, required this.onThemeToggle, this.initialPath, this.initialVersion, this.initialText = '', this.startupError});
+  const EditorPage({super.key, required this.themeMode,required this.onThemeSelected, this.initialPath, this.initialVersion, this.initialText = '', this.startupError});
   final String? initialVersion;
-  final VoidCallback onThemeToggle;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeSelected;
   final String? initialPath;
   final String initialText;
   final String? startupError;
@@ -1034,6 +997,14 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     );
   }
 
+  Iterable<PopupMenuEntry<String>> _themeEntries() sync* {
+    yield const PopupMenuDivider();
+    for(final mode in ThemeMode.values) {
+      final label = switch(mode) {ThemeMode.system => '跟随系统', ThemeMode.light => '浅色', ThemeMode.dark => '深色'};
+      yield editorChoice(context, 'theme-${mode.name}',label,selected:mode == widget.themeMode);
+    }
+  }
+
   Widget _toolbarMore({required bool collapsed, required bool includeSave, bool includeViews = false}) => PopupMenuButton<String>(
     tooltip: '更多', iconSize: 21,
     onSelected: (value) {
@@ -1043,7 +1014,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       if (value == 'open') _open();
       if (value == 'save') _save();
       if (value == 'saveAs') _save(saveAs: true);
-      if (value == 'theme') widget.onThemeToggle();
+      for (final mode in ThemeMode.values) {
+        if (value == 'theme-${mode.name}') widget.onThemeSelected(mode);
+      }
       if (value == 'both') _setView(ViewMode.both);
       if (value == 'editor') _setView(ViewMode.editor);
       if (value == 'preview') _setView(ViewMode.preview);
@@ -1059,17 +1032,17 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       if (includeViews) const PopupMenuItem(value: 'both', child: Text('分栏')),
       if (includeViews) const PopupMenuItem(value: 'editor', child: Text('编辑')),
       if (includeViews) const PopupMenuItem(value: 'preview', child: Text('预览')),
-      const PopupMenuItem(value: 'theme', child: Text('切换浅色／深色')),
+      ..._themeEntries(),
       const PopupMenuItem(value: 'reset', child: Text('恢复默认布局')),
     ],
   );
 
   PreferredSizeWidget _windowsToolbar() => PreferredSize(
-    preferredSize: const Size.fromHeight(54),
+    preferredSize: const Size.fromHeight(EditorUi.toolbar),
     child: Material(
       color: Theme.of(context).appBarTheme.backgroundColor,
       child: Container(
-        height: 54,
+        height: EditorUi.toolbar,
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant))),
         child: LayoutBuilder(builder: (context, constraints) {
           final width = constraints.maxWidth;
@@ -1102,11 +1075,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             SizedBox(width: actionSize, height: 40,
               child: _toolbarMore(collapsed: false, includeSave: false)),
           ]);
-          // Keep file actions visible; only exceptionally small windows scale.
+          // The native window enforces the desktop minimum. In smaller embedded
+          // layouts, keep full-size controls and expose them by horizontal scrolling.
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: width < 232
-                ? FittedBox(fit: BoxFit.scaleDown,
+                ? SingleChildScrollView(scrollDirection: Axis.horizontal, reverse: true,
                     child: SizedBox(width: 216, height: 40, child: controls))
                 : controls,
           );
@@ -1173,29 +1147,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       borderRadius: radius, borderSide: BorderSide(color: colors.outlineVariant));
     final focusedBorder = border.copyWith(borderSide: BorderSide(width: 1.5,
       color: Color.alphaBlend(colors.onSurfaceVariant.withValues(alpha: .5), colors.outlineVariant)));
-    final buttonStyle = ButtonStyle(
-      visualDensity: VisualDensity.standard,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      minimumSize: const WidgetStatePropertyAll(Size(32, 32)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
-      shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
-      foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
-          ? colors.onSurface.withValues(alpha: .38) : colors.onSurface),
-      backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected)
-          ? colors.secondaryContainer : Colors.transparent),
-      overlayColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.pressed)) return colors.onSurface.withValues(alpha: .14);
-        if (states.contains(WidgetState.focused)) return colors.onSurface.withValues(alpha: .12);
-        if (states.contains(WidgetState.hovered)) return colors.onSurface.withValues(alpha: .07);
-        return Colors.transparent;
-      }),
-    );
-    final iconStyle = buttonStyle.copyWith(
-      fixedSize: const WidgetStatePropertyAll(Size.square(32)),
-      iconSize: const WidgetStatePropertyAll(18),
-      iconColor: buttonStyle.foregroundColor,
-      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-    );
+    final buttonStyle = EditorUi.button(context).copyWith(
+      padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:8)));
     Widget field(bool replace) => TextField(
       key: replace ? _replacementKey : _queryKey,
       controller: replace ? _replacement : _query,
@@ -1206,11 +1159,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         hintText: replace ? '替换为' : '查找内容',
         contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8)),
     );
-    Widget button(String tip, Widget icon, VoidCallback? action, {bool? selected}) => IconButton(
-      tooltip: tip, style: iconStyle, isSelected: selected, onPressed: action, icon: icon);
-    Widget arrow(bool up) => Builder(builder: (context) => CustomPaint(
-      size: const Size.square(18),
-      painter: _FindChevron(up, IconTheme.of(context).color ?? colors.onSurface)));
+    Widget button(String tip, Widget icon, VoidCallback? action, {bool? selected})  =>
+        EditorAction(tip:tip,selected:selected ?? false,onPressed:action,child:icon);
     final actions = Wrap(spacing: 2, alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center, children: [
       Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1218,9 +1168,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
           style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant))),
       button('区分大小写', const Text('Aa', style: TextStyle(fontSize: 14)),
         () { _find.matchCase = !_find.matchCase; _refreshFind(); }, selected: _find.matchCase),
-      button('上一个', arrow(true), enabled ? () => _moveFind(-1) : null),
-      button('下一个', arrow(false), enabled ? () => _moveFind(1) : null),
-      button('关闭查找', const Icon(Icons.close), _closeFind),
+      button('上一个', const EditorIcon(EditorSymbol.up,size:20), enabled ? () => _moveFind(-1) : null),
+      button('下一个', const EditorIcon(EditorSymbol.down,size:20), enabled ? () => _moveFind(1) : null),
+      button('关闭查找', const EditorIcon(EditorSymbol.close), _closeFind),
     ]);
     final replaceActions = Wrap(spacing: 2, alignment: WrapAlignment.end, children: [
       TextButton(style: buttonStyle, onPressed: enabled ? () => _replaceFind(false) : null, child: const Text('替换')),
@@ -1283,12 +1233,14 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
               tooltip: '更多',
               onSelected: (value) {
                 if (value == 'saveAs') _save(saveAs: true);
-                if (value == 'theme') widget.onThemeToggle();
+                for (final mode in ThemeMode.values) {
+        if (value == 'theme-${mode.name}') widget.onThemeSelected(mode);
+      }
                 if (value == 'reset') _setView(ViewMode.both, resetSplit: true);
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'saveAs', child: Text('另存为')),
-                PopupMenuItem(value: 'theme', child: Text('切换浅色／深色')),
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'saveAs', child: Text('另存为')),
+                ..._themeEntries(),
                 PopupMenuItem(value: 'reset', child: Text('恢复默认布局')),
               ],
             ),
@@ -1356,31 +1308,4 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       }, child: page),
     );
   }
-}
-
-/// Draw the navigation marks at desktop control size, independently of
-/// which Material icon glyphs are present in the installed font subset.
-class _FindChevron extends CustomPainter {
-  const _FindChevron(this.up, this.color);
-  final bool up;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final dy = up ? 2.25 : -2.25;
-    final path = Path()
-      ..moveTo(center.dx - 4.5, center.dy + dy)
-      ..lineTo(center.dx, center.dy - dy)
-      ..lineTo(center.dx + 4.5, center.dy + dy);
-    canvas.drawPath(path, Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.75
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round);
-  }
-
-  @override
-  bool shouldRepaint(_FindChevron old) => old.up != up || old.color != color;
 }

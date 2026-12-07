@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+
+abstract final class EditorUi {
+  static const toolbar = 48.0, icon = 18.0, target = 34.0, menuItem = 38.0;
+  static const radius = BorderRadius.all(Radius.circular(6));
+  static const menuRadius = BorderRadius.all(Radius.circular(8));
+  static RoundedRectangleBorder outline(BuildContext c) =>
+      RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: Theme.of(c).colorScheme.outlineVariant));
+  static ButtonStyle button(BuildContext c) {
+    final s = Theme.of(c).colorScheme;
+    final ink = WidgetStateProperty.resolveWith<Color>((states) =>
+        states.contains(WidgetState.disabled)
+            ? Theme.of(c).disabledColor
+            : s.onSurface);
+    return ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size.square(32)),
+        maximumSize: const WidgetStatePropertyAll(Size(double.infinity, 36)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        foregroundColor: ink,
+        iconColor: ink,
+        iconSize: const WidgetStatePropertyAll(icon),
+        shape: const WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: radius)),
+        side: WidgetStateProperty.resolveWith((s0) => BorderSide(
+            color: s0.contains(WidgetState.focused)
+                ? s.primary
+                : Colors.transparent)),
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? s.secondaryContainer
+                : Colors.transparent),
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return s.onSurface.withValues(alpha: .14);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return s.onSurface.withValues(alpha: .07);
+          }
+          return Colors.transparent;
+        }));
+  }
+}
+
+ThemeData editorTheme(
+    Brightness brightness, String readingFont, List<String> fallback) {
+  final dark = brightness == Brightness.dark;
+  final surface = Color(dark ? 0xFF202020 : 0xFFFFFFFF);
+  final text = Color(dark ? 0xFFECECEC : 0xFF242424);
+  final secondary = Color(dark ? 0xFFB0B0B0 : 0xFF707070);
+  final container = Color(dark ? 0xFF292929 : 0xFFF7F7F8);
+  final border = Color(dark ? 0xFF414141 : 0xFFE5E5E5);
+  final selected = Color(dark ? 0xFF3A3A3A : 0xFFE8E8E8);
+  final scheme = ColorScheme.fromSeed(
+          seedColor: const Color(0xFF777777), brightness: brightness)
+      .copyWith(
+    primary: text,
+    onPrimary: surface,
+    secondary: text,
+    onSecondary: surface,
+    tertiary: text,
+    onTertiary: surface,
+    primaryContainer: selected,
+    onPrimaryContainer: text,
+    secondaryContainer: selected,
+    onSecondaryContainer: text,
+    tertiaryContainer: selected,
+    onTertiaryContainer: text,
+    surface: surface,
+    onSurface: text,
+    onSurfaceVariant: secondary,
+    surfaceContainerLowest: surface,
+    surfaceContainerLow: container,
+    surfaceContainer: container,
+    surfaceContainerHigh: container,
+    surfaceContainerHighest: selected,
+    outline: border,
+    outlineVariant: border,
+    surfaceTint: Colors.transparent,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    fontFamily: readingFont,
+    fontFamilyFallback: fallback,
+    scaffoldBackgroundColor: surface,
+    dividerColor: border,
+    disabledColor: text.withValues(alpha: .38),
+    popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        elevation: 3,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+            borderRadius: EditorUi.menuRadius, side: BorderSide(color: border)),
+        position: PopupMenuPosition.under),
+    tooltipTheme: TooltipThemeData(
+        waitDuration: const Duration(milliseconds: 450),
+        decoration: BoxDecoration(color: text, borderRadius: EditorUi.radius),
+        textStyle: TextStyle(
+            color: surface,
+            fontSize: 12,
+            fontFamily: readingFont,
+            fontFamilyFallback: fallback)),
+    appBarTheme: AppBarTheme(
+      backgroundColor: Color(dark ? 0xFF262626 : 0xFFF5F5F5),
+      foregroundColor: text,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: text,
+      selectionColor: text.withValues(alpha: 0.18),
+      selectionHandleColor: text,
+    ),
+  );
+}

@@ -58,6 +58,15 @@ void SavePlacement(HWND hwnd) {
   }
 }
 
+// The Flutter layout uses client pixels; the Win32 limit includes the frame.
+LONG MinimumTrackWidth(HWND hwnd, HMONITOR monitor) {
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  RECT bounds{0, 0, MulDiv(640, dpi, 96), 0};
+  AdjustWindowRectExForDpi(&bounds, static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE)),
+                           FALSE, static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE)), dpi);
+  return bounds.right - bounds.left;
+}
+
 bool RestorePlacement(HWND hwnd) {
   SavedPlacement saved{};
   DWORD bytes = sizeof(saved);
@@ -71,9 +80,10 @@ bool RestorePlacement(HWND hwnd) {
   MONITORINFO info{};
   info.cbSize = sizeof(info);
   if (!GetMonitorInfo(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &info)) return false;
-  const LONG w = std::min(static_cast<LONG>(width), info.rcWork.right - info.rcWork.left);
+  const LONG w = std::max(MinimumTrackWidth(hwnd, MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST)),
+                          std::min(static_cast<LONG>(width), info.rcWork.right - info.rcWork.left));
   const LONG h = std::min(static_cast<LONG>(height), info.rcWork.bottom - info.rcWork.top);
-  const LONG x = std::clamp(rect.left, info.rcWork.left, info.rcWork.right - w);
+  const LONG x = std::clamp(rect.left, info.rcWork.left, std::max(info.rcWork.left, info.rcWork.right - w));
   const LONG y = std::clamp(rect.top, info.rcWork.top, info.rcWork.bottom - h);
   SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
   return saved.maximized != 0;
@@ -221,6 +231,13 @@ LRESULT CALLBACK Win32Window::WndProc(HWND const window,
     EnableFullDpiSupportIfAvailable(window);
     that->window_handle_ = window;
   } else if (Win32Window* that = GetThisFromHandle(window)) {
+    if (message == WM_GETMINMAXINFO) {
+      const auto result = that->MessageHandler(window, message, wparam, lparam);
+      auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+      limits->ptMinTrackSize.x = std::max(limits->ptMinTrackSize.x,
+          MinimumTrackWidth(window, MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)));
+      return result;
+    }
     if (message == WM_DESTROY) SavePlacement(window);
     return that->MessageHandler(window, message, wparam, lparam);
   }
@@ -244,7 +261,8 @@ Win32Window::MessageHandler(HWND hwnd,
 
     case WM_DPICHANGED: {
       auto newRectSize = reinterpret_cast<RECT*>(lparam);
-      LONG newWidth = newRectSize->right - newRectSize->left;
+      const LONG newWidth = std::max(newRectSize->right - newRectSize->left,
+          MinimumTrackWidth(hwnd, MonitorFromRect(newRectSize, MONITOR_DEFAULTTONEAREST)));
       LONG newHeight = newRectSize->bottom - newRectSize->top;
 
       SetWindowPos(hwnd, nullptr, newRectSize->left, newRectSize->top, newWidth,

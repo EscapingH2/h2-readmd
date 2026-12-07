@@ -5,7 +5,11 @@ import 'package:gpt_markdown/plusparse/inline_parser.dart' show parseInline;
 import 'package:gpt_markdown/plusparse/plusparse.dart';
 import 'package:gpt_markdown/plusparse/scanner.dart' as md;
 
-enum InlineFormat {
+part 'block_formatting.dart';
+
+sealed class FormatCommand {}
+
+enum InlineFormat implements FormatCommand {
   bold('**'),
   italic('*'),
   strike('~~'),
@@ -193,13 +197,17 @@ typedef _Row = ({
   int body,
   String content,
   bool blocked,
-  bool plain
+  bool plain,
+  _PrefixLine prefix
 });
 typedef _Checkpoint = ({
   int offset,
   md.FenceOpen? fence,
   int quote,
-  bool uncertain
+  bool uncertain,
+  _ListOwner? owner,
+  bool previousBlank,
+  bool table
 });
 typedef _Part = ({int offset, _InlineLine line, int lo, int hi});
 typedef _Edit = ({String text, int lo, int hi});
@@ -207,7 +215,15 @@ typedef _Edit = ({String text, int lo, int hi});
 class MarkdownFormatting {
   String _source = '';
   final _lines = <_Checkpoint>[
-    (offset: 0, fence: null, quote: 0, uncertain: false)
+    (
+      offset: 0,
+      fence: null,
+      quote: 0,
+      uncertain: false,
+      owner: null,
+      previousBlank: true,
+      table: false
+    )
   ];
   final _parsed = <String, _InlineLine>{};
   int _cachedUnits = 0;
@@ -287,6 +303,9 @@ class MarkdownFormatting {
       fence = open;
       quote = depth;
     }
+    final structure = _PrefixLine(
+        content, start, state.owner, state.previousBlank, state.table,
+        fenced: open != null || state.fence != null && depth >= state.quote);
     final continuation =
         !blocked && prefix == 0 && body.trim().isNotEmpty && state.uncertain;
     if (index + 1 == _lines.length && end < _source.length) {
@@ -312,8 +331,15 @@ class MarkdownFormatting {
           uncertain = true;
         }
       }
-      _lines.add(
-          (offset: end + 1, fence: fence, quote: quote, uncertain: uncertain));
+      _lines.add((
+        offset: end + 1,
+        fence: fence,
+        quote: quote,
+        uncertain: uncertain,
+        owner: structure.nextOwner,
+        previousBlank: structure.blank,
+        table: structure.table
+      ));
     }
     // An unresolved delimiter on a soft line may already be the opening
     // half of a multiline span. Protect that line as well as its continuation.
@@ -328,7 +354,8 @@ class MarkdownFormatting {
       body: start + prefix,
       content: body,
       blocked: blocked || continuation || mayContinue,
-      plain: !_inlineSyntax.hasMatch(body)
+      plain: !_inlineSyntax.hasMatch(body),
+      prefix: structure
     );
     _recent = (index, row);
     return row;
@@ -349,7 +376,7 @@ class MarkdownFormatting {
     return _parsed[line] = parsed;
   }
 
-  List<_Part> _parts(TextEditingValue v, {bool statusOnly = false}) {
+  void _validate(TextEditingValue v) {
     if (v.composing.isValid && !v.composing.isCollapsed) {
       throw const FormatUnavailable('请先完成输入法组词。');
     }
@@ -367,6 +394,11 @@ class MarkdownFormatting {
         }
       }
     }
+  }
+
+  List<_Part> _parts(TextEditingValue v, {bool statusOnly = false}) {
+    _validate(v);
+    final s = v.selection;
     var i = _lineAt(s.start);
     final parts = <_Part>[];
     while (true) {
@@ -438,7 +470,9 @@ class MarkdownFormatting {
     }
   }
 
-  TextEditingValue apply(TextEditingValue v, InlineFormat f) {
+  TextEditingValue apply(TextEditingValue v, FormatCommand command) {
+    if (command is BlockFormat) return _applyBlock(v, command);
+    final f = command as InlineFormat;
     final state = status(v);
     if (state.enabled & f.bit == 0) {
       throw FormatUnavailable(state.reason ?? protectedFormat);

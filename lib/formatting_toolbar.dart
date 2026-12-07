@@ -4,9 +4,21 @@ import 'markdown_formatting.dart';
 
 typedef FormatTarget = ({int revision, TextEditingValue value});
 
-class FormattingSession extends ValueNotifier<FormatStatus> {
-  FormattingSession(this.editor)
-      : super((active: 0, enabled: 0, reason: null)) {
+typedef ToolbarStatus = ({FormatStatus inline, BlockStatus block});
+const _disabled = (
+  inline: (active: 0, enabled: 0, reason: '预览模式为只读'),
+  block: (
+    heading: null,
+    list: null,
+    quote: false,
+    hasTask: false,
+    checked: null,
+    reason: '预览模式为只读'
+  ),
+);
+
+class FormattingSession extends ValueNotifier<ToolbarStatus> {
+  FormattingSession(this.editor) : super(_disabled) {
     _previous = editor.value;
     editor.addListener(_changed);
     _refresh();
@@ -54,11 +66,14 @@ class FormattingSession extends ValueNotifier<FormatStatus> {
     _refreshTimer?.cancel();
     _refreshTimer = null;
     value = _visibleEditor
-        ? _format.status(target.value)
-        : (active: 0, enabled: 0, reason: '预览模式为只读');
+        ? (
+            inline: _format.status(target.value),
+            block: _format.blockStatus(target.value)
+          )
+        : _disabled;
   }
 
-  TextEditingValue? execute(InlineFormat f, FormatTarget captured) {
+  TextEditingValue? execute(FormatCommand f, FormatTarget captured) {
     if (!_visibleEditor || captured != target) return null;
     return _format.apply(captured.value, f);
   }
@@ -94,7 +109,7 @@ class FormattingToolbar extends StatefulWidget {
       required this.onCommand,
       required this.slot});
   final FormattingSession session;
-  final void Function(InlineFormat, FormatTarget) onCommand;
+  final void Function(FormatCommand, FormatTarget) onCommand;
   final double slot;
 
   @override
@@ -113,17 +128,22 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final count = (box.maxWidth / slot).floor();
-        final visible = count >= 4
+        const headingWidth = 76.0;
+        final full = box.maxWidth >= headingWidth + slot * 9;
+        final showHeading = full || box.maxWidth >= headingWidth + slot * 3;
+        final count =
+            ((box.maxWidth - (showHeading ? headingWidth : 0)) / slot).floor();
+        final visible = full || count >= 5
             ? 4
             : count >= 3
                 ? 2
                 : count >= 2
                     ? 1
                     : 0;
-        return ValueListenableBuilder<FormatStatus>(
+        return ValueListenableBuilder<ToolbarStatus>(
           valueListenable: session,
-          builder: (context, state, _) {
+          builder: (context, toolbar, _) {
+            final state = toolbar.inline, block = toolbar.block;
             final scheme = Theme.of(context).colorScheme;
             bool enabled(InlineFormat f) => state.enabled & f.bit != 0;
             bool active(InlineFormat f) => state.active & f.bit != 0;
@@ -133,6 +153,104 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                   if (f == InlineFormat.italic) 'Ctrl+I',
                   if (!enabled(f)) state.reason ?? protectedFormat,
                 ].join('  ');
+            const labels = [
+              '正文',
+              '标题1',
+              '标题2',
+              '标题3',
+              '标题4',
+              '标题5',
+              '标题6',
+              '无序列表',
+              '有序列表',
+              '任务列表',
+              '引用',
+              '设为未完成',
+              '设为已完成',
+              '切换完成状态'
+            ];
+            bool blockActive(BlockFormat f) => f.heading
+                ? block.heading == f.index
+                : f == BlockFormat.quote
+                    ? block.quote
+                    : f == BlockFormat.checked
+                        ? block.checked == true
+                        : f == BlockFormat.unchecked
+                            ? block.checked == false
+                            : block.list == f;
+            bool canBlock(BlockFormat f) =>
+                block.reason == null &&
+                (f != BlockFormat.toggle || block.hasTask);
+            Widget menu(String tooltip, String label, double width,
+                List<FormatCommand> commands) {
+              final available = commands.any((f) =>
+                  f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat));
+              return SizedBox(
+                  width: width,
+                  height: 40,
+                  child: PopupMenuButton<FormatCommand>(
+                    tooltip: available
+                        ? tooltip
+                        : '$tooltip · ${block.reason ?? state.reason ?? protectedFormat}',
+                    requestFocus: false,
+                    enabled: available,
+                    padding: EdgeInsets.zero,
+                    icon: Text(label,
+                        maxLines: 1,
+                        style: TextStyle(
+                            fontSize: 13,
+                            color: available
+                                ? scheme.onSurface
+                                : Theme.of(context).disabledColor)),
+                    itemBuilder: (_) {
+                      _menu = _takeTarget();
+                      return [
+                        for (final f in commands)
+                          CheckedPopupMenuItem(
+                              value: f,
+                              checked: f is InlineFormat
+                                  ? active(f)
+                                  : blockActive(f as BlockFormat),
+                              enabled: f is InlineFormat
+                                  ? enabled(f)
+                                  : canBlock(f as BlockFormat),
+                              child: Text(f is InlineFormat
+                                  ? tip(f)
+                                  : labels[(f as BlockFormat).index]))
+                      ];
+                    },
+                    onSelected: (f) {
+                      final target = _menu;
+                      _menu = null;
+                      if (target != null) widget.onCommand(f, target);
+                    },
+                  ));
+            }
+
+            final headings = BlockFormat.values.take(7);
+            final taskStates =
+                BlockFormat.values.skip(BlockFormat.unchecked.index);
+            Widget blockButton(BlockFormat f, String glyph) => SizedBox(
+                width: slot,
+                height: 40,
+                child: IconButton(
+                    tooltip: block.reason ?? labels[f.index],
+                    isSelected: blockActive(f),
+                    padding: EdgeInsets.zero,
+                    style: ButtonStyle(
+                        backgroundColor: WidgetStateProperty.resolveWith((s) =>
+                            s.contains(WidgetState.selected)
+                                ? scheme.secondaryContainer
+                                : null)),
+                    icon: Text(glyph,
+                        style: TextStyle(
+                            fontSize: 18,
+                            color: canBlock(f)
+                                ? scheme.onSurface
+                                : Theme.of(context).disabledColor)),
+                    onPressed: canBlock(f)
+                        ? () => widget.onCommand(f, _takeTarget())
+                        : null));
             return TextFieldTapRegion(
                 child: Listener(
                     onPointerDown: (_) => _pressed = session.target,
@@ -143,6 +261,14 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
+                          if (showHeading)
+                            menu(
+                                '段落样式',
+                                block.heading == null
+                                    ? '▾'
+                                    : '${labels[block.heading!]} ▾',
+                                headingWidth,
+                                headings.toList()),
                           for (final f in InlineFormat.values.take(visible))
                             SizedBox(
                                 width: slot,
@@ -184,44 +310,19 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                                       ? () => widget.onCommand(f, _takeTarget())
                                       : null,
                                 )),
-                          if (visible < InlineFormat.values.length)
-                            SizedBox(
-                                width: slot,
-                                height: 40,
-                                child: PopupMenuButton<InlineFormat>(
-                                  tooltip: state.reason == null
-                                      ? '格式'
-                                      : '格式 · ${state.reason}',
-                                  icon: Text('格式',
-                                      style: TextStyle(
-                                          fontSize: 13,
-                                          color: state.enabled != 0
-                                              ? scheme.onSurface
-                                              : Theme.of(context)
-                                                  .disabledColor)),
-                                  padding: EdgeInsets.zero,
-                                  requestFocus: false,
-                                  enabled: state.enabled != 0,
-                                  itemBuilder: (_) {
-                                    _menu = _takeTarget();
-                                    return [
-                                      for (final f
-                                          in InlineFormat.values.skip(visible))
-                                        CheckedPopupMenuItem(
-                                            value: f,
-                                            checked: active(f),
-                                            enabled: enabled(f),
-                                            child: Text(tip(f)))
-                                    ];
-                                  },
-                                  onSelected: (f) {
-                                    final target = _menu;
-                                    _menu = null;
-                                    if (target != null) {
-                                      widget.onCommand(f, target);
-                                    }
-                                  },
-                                )),
+                          if (full) ...[
+                            blockButton(BlockFormat.bullet, '• ≡'),
+                            blockButton(BlockFormat.ordered, '1.'),
+                            blockButton(BlockFormat.task, '☑'),
+                            menu('任务状态', '▾', slot, taskStates.toList()),
+                            blockButton(BlockFormat.quote, '❝'),
+                          ] else
+                            menu('格式', '格式', slot, [
+                              ...InlineFormat.values.skip(visible),
+                              if (!showHeading) ...headings,
+                              ...BlockFormat.values
+                                  .skip(BlockFormat.bullet.index),
+                            ]),
                         ])));
           },
         );

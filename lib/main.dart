@@ -234,7 +234,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   late final DocumentHistory _documentUndo;
   late final FormattingSession _formatting;
 
-  void _format(InlineFormat command, FormatTarget target) {
+  void _format(FormatCommand command, FormatTarget target) {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview) return;
     try {
       final next = _formatting.execute(command, target);

@@ -64,6 +64,51 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('Block toolbar tracks mixed headings and applies one undoable task assignment', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '# 甲\n## 乙'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final c = field.controller!;
+    field.focusNode!.requestFocus();
+    c.selection = const TextSelection.collapsed(offset: 3);
+    await t.pumpAndSettle();
+    final heading = find.byTooltip('段落样式');
+    final width = t.getSize(heading).width;
+    expect(find.text('标题1 ▾'), findsOneWidget);
+    c.selection = TextSelection(baseOffset:c.text.length,extentOffset:0);
+    await t.pump();
+    expect(find.text('标题1 ▾'), findsNothing);
+    expect(t.getSize(heading).width,width);
+    await t.tap(heading);
+    await t.pumpAndSettle();
+    await t.tapAt(t.getCenter(find.text('标题3')));
+    await t.pumpAndSettle();
+    expect(c.text,'### 甲\n### 乙');
+    expect(c.selection.baseOffset,greaterThan(c.selection.extentOffset));
+    expect(field.focusNode!.hasFocus,isTrue);
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.text,'# 甲\n## 乙');
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(c.text,'### 甲\n### 乙');
+
+    c.value = const TextEditingValue(text:'- [X] 甲\n- 乙',
+        selection: TextSelection(baseOffset:0,extentOffset:11));
+    await t.pumpAndSettle();
+    final task = find.widgetWithText(IconButton,'☑');
+    expect(t.widget<IconButton>(task).isSelected,isFalse);
+    await t.tap(find.byTooltip('任务状态'));
+    await t.pumpAndSettle();
+    await t.tapAt(t.getCenter(find.text('设为已完成')));
+    await t.pumpAndSettle();
+    expect(c.text,'- [X] 甲\n- [x] 乙');
+    expect(t.widget<IconButton>(task).isSelected,isTrue);
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.text,'- [X] 甲\n- 乙');
+    await t.tap(find.text('预览'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(task).onPressed,isNull);
+    expect(t.takeException(),isNull);
+  }, skip: !Platform.isWindows);
+
   testWidgets('Inline commands share state, preserve reverse selection and undo separately', (t) async {
     await startApp(t, const MarkdownApp(initialText: '前 中文 后'));
     final field = t.widget<TextField>(find.byType(TextField));

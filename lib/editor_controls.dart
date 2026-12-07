@@ -68,13 +68,100 @@ class EditorAction extends StatelessWidget {
       icon: child);
 }
 
-class EditorSplitButton extends StatelessWidget {
-  const EditorSplitButton(
-      {super.key, required this.action, required this.menu});
-  final Widget action, menu;
+/// A single clipped surface with separate command and menu hit targets.
+class EditorSplitButton<T> extends StatefulWidget {
+  const EditorSplitButton({
+    super.key,
+    required this.actionKey,
+    required this.symbol,
+    required this.tip,
+    required this.selected,
+    required this.onPressed,
+    required this.menuTip,
+    required this.menuEnabled,
+    required this.items,
+    required this.onSelected,
+  });
+
+  static const arrowWidth = 20.0;
+  final Key actionKey;
+  final EditorSymbol symbol;
+  final String tip, menuTip;
+  final bool selected, menuEnabled;
+  final VoidCallback? onPressed;
+  final PopupMenuItemBuilder<T> items;
+  final ValueChanged<T> onSelected;
+
   @override
-  Widget build(BuildContext context) =>
-      Row(mainAxisSize: MainAxisSize.min, children: [action, menu]);
+  State<EditorSplitButton<T>> createState() => _EditorSplitButtonState<T>();
+}
+
+class _EditorSplitButtonState<T> extends State<EditorSplitButton<T>> {
+  bool hovered = false, focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = widget.onPressed != null || widget.menuEnabled;
+    final edge = !enabled
+        ? Colors.transparent
+        : focused
+            ? scheme.primary
+            : hovered
+                ? scheme.outline
+                : Colors.transparent;
+    ButtonStyle segment({bool selected = false}) =>
+        EditorUi.button(context, selected: selected).copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size.zero),
+          shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          // Identify which half has keyboard focus within the shared outline.
+          foregroundBuilder: (context, states, child) => states
+                  .contains(WidgetState.focused)
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                      border:
+                          Border(bottom: BorderSide(color: scheme.primary))),
+                  child: child)
+              : child!,
+        );
+    return Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (value) => setState(() => focused = value),
+        child: MouseRegion(
+            onEnter: (_) => setState(() => hovered = true),
+            onExit: (_) => setState(() => hovered = false),
+            child: ClipRRect(
+                borderRadius: EditorUi.radius,
+                child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                        borderRadius: EditorUi.radius,
+                        border: Border.all(color: edge)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      SizedBox.square(
+                          dimension: EditorUi.target,
+                          child: Tooltip(
+                              message: widget.tip,
+                              child: Semantics(
+                                  key: widget.actionKey,
+                                  selected: widget.selected,
+                                  enabled: widget.onPressed != null,
+                                  child: TextButton(
+                                      style: segment(selected: widget.selected),
+                                      onPressed: widget.onPressed,
+                                      child: EditorIcon(widget.symbol))))),
+                      EditorMenu<T>(
+                          tip: widget.menuTip,
+                          face: const EditorIcon(EditorSymbol.down, size: 14),
+                          width: EditorSplitButton.arrowWidth,
+                          enabled: widget.menuEnabled,
+                          style: segment(),
+                          items: widget.items,
+                          onSelected: widget.onSelected),
+                    ])))));
+  }
 }
 
 class EditorDropdownFace extends StatelessWidget {
@@ -103,6 +190,7 @@ class EditorMenu<T> extends StatelessWidget {
       required this.items,
       required this.onSelected,
       required this.width,
+      this.style,
       this.height = EditorUi.target});
   final String tip;
   final Widget face;
@@ -110,6 +198,7 @@ class EditorMenu<T> extends StatelessWidget {
   final PopupMenuItemBuilder<T> items;
   final ValueChanged<T> onSelected;
   final double width, height;
+  final ButtonStyle? style;
   @override
   Widget build(BuildContext context) => SizedBox(
       width: width,
@@ -121,7 +210,7 @@ class EditorMenu<T> extends StatelessWidget {
           position: PopupMenuPosition.under,
           offset: const Offset(0, 3),
           padding: EdgeInsets.zero,
-          style: EditorUi.button(context),
+          style: style ?? EditorUi.button(context),
           icon: face,
           itemBuilder: items,
           onSelected: onSelected));

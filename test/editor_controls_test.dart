@@ -37,7 +37,9 @@ void main() {
       expect(style.backgroundColor!.resolve({WidgetState.selected}),
           isNot(style.backgroundColor!.resolve({})));
       expect(style.overlayColor!.resolve({WidgetState.hovered}),
-          isNot(style.overlayColor!.resolve({WidgetState.pressed})));
+          Colors.transparent);
+      expect(style.overlayColor!.resolve({WidgetState.pressed}),
+          Colors.transparent);
       expect(style.side!.resolve({WidgetState.focused})!.color,
           isNot(Colors.transparent));
       expect(style.iconColor!.resolve({WidgetState.disabled}),

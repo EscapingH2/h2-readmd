@@ -151,18 +151,18 @@ void main() {
     final task = find.byKey(const ValueKey(BlockFormat.task));
     expect(find.text('正文'), findsOneWidget);
     expect(t.getCenter(arrow), arrowPosition);
-    expect(t.widget<IconButton>(task).isSelected,isFalse);
+    expect(t.widget<Semantics>(task).properties.selected,isFalse);
     await t.tap(find.byTooltip('任务状态'));
     await t.pumpAndSettle();
     await t.tapAt(t.getCenter(find.text('设为已完成')));
     await t.pumpAndSettle();
     expect(c.text,'- [X] 甲\n- [x] 乙');
-    expect(t.widget<IconButton>(task).isSelected,isTrue);
+    expect(t.widget<Semantics>(task).properties.selected,isTrue);
     await ctrl(t, LogicalKeyboardKey.keyZ);
     expect(c.text,'- [X] 甲\n- 乙');
     await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();
-    expect(t.widget<IconButton>(task).onPressed,isNull);
+    expect(t.widget<Semantics>(task).properties.enabled,isFalse);
     expect(t.takeException(),isNull);
   }, skip: !Platform.isWindows);
 
@@ -175,11 +175,11 @@ void main() {
     await t.pumpAndSettle();
     final add = find.byTooltip('增加一级引用');
     final button = find.byKey(const ValueKey(BlockFormat.quote));
-    expect(t.widget<IconButton>(button).isSelected, isFalse);
+    expect(t.widget<Semantics>(button).properties.selected, isFalse);
     await t.tap(add);
     await t.pumpAndSettle();
     expect(c.text, '> 甲\n> > 乙');
-    expect(t.widget<IconButton>(button).isSelected, isTrue);
+    expect(t.widget<Semantics>(button).properties.selected, isTrue);
     await t.tap(add);
     await t.pumpAndSettle();
     expect(c.text, '> > 甲\n> > > 乙');

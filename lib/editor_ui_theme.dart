@@ -8,7 +8,23 @@ abstract final class EditorUi {
       RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(color: Theme.of(c).colorScheme.outlineVariant));
-  static ButtonStyle button(BuildContext c) {
+  static Color buttonBackground(Brightness brightness, Set<WidgetState> states,
+      {bool selected = false}) {
+    final dark = brightness == Brightness.dark;
+    if (states.contains(WidgetState.disabled)) return Colors.transparent;
+    if (states.contains(WidgetState.pressed)) {
+      return Color(dark ? 0xFF585858 : 0xFFB0B0B0);
+    }
+    if (states.contains(WidgetState.hovered)) {
+      return Color(dark ? 0xFF484848 : 0xFFC6C6C6);
+    }
+    if (selected || states.contains(WidgetState.selected)) {
+      return Color(dark ? 0xFF383838 : 0xFFDADADA);
+    }
+    return Colors.transparent;
+  }
+
+  static ButtonStyle button(BuildContext c, {bool selected = false}) {
     final s = Theme.of(c).colorScheme;
     final ink = WidgetStateProperty.resolveWith<Color>((states) =>
         states.contains(WidgetState.disabled)
@@ -30,21 +46,9 @@ abstract final class EditorUi {
             color: s0.contains(WidgetState.focused)
                 ? s.primary
                 : Colors.transparent)),
-        backgroundColor: WidgetStateProperty.resolveWith((states) {
-          final base = states.contains(WidgetState.selected)
-              ? s.secondaryContainer
-              : Colors.transparent;
-          return states.contains(WidgetState.pressed)
-              ? Color.alphaBlend(s.onSurface.withValues(alpha: .14), base)
-              : base;
-        }),
-        overlayColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.pressed)) return Colors.transparent;
-          if (states.contains(WidgetState.hovered)) {
-            return s.onSurface.withValues(alpha: .07);
-          }
-          return Colors.transparent;
-        }));
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            buttonBackground(s.brightness, states, selected: selected)),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent));
   }
 }
 

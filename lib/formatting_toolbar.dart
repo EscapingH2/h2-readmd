@@ -135,9 +135,8 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         const headingWidth = 78.0;
-        const arrowWidth = 32.0;
         const groupGap = 6.0;
-        final groupWidth = slot + arrowWidth;
+        final groupWidth = EditorUi.target + EditorSplitButton.arrowWidth;
         final full = box.maxWidth >=
             headingWidth + slot * 8 + groupWidth * 2 + groupGap * 2;
         final showHeading =
@@ -202,51 +201,57 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 : block.reason == null &&
                     (f != BlockFormat.toggle || block.hasTask);
             final outline = EditorUi.outline(context);
-            const arrow = EditorIcon(EditorSymbol.down, size: 14);
+            bool canRun(FormatCommand f) =>
+                f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat);
+
+            PopupMenuItemBuilder<FormatCommand> itemsFor(
+                    List<FormatCommand> commands) =>
+                (context) {
+                  _menu = _takeTarget();
+                  return [
+                    for (final f in commands)
+                      editorChoice(
+                          f,
+                          EditorChoiceFace(
+                              f is InlineFormat
+                                  ? tip(f)
+                                  : labels[(f as BlockFormat).index],
+                              selected: f is InlineFormat
+                                  ? active(f)
+                                  : blockActive(f as BlockFormat),
+                              enabled: canRun(f)),
+                          enabled: canRun(f))
+                  ];
+                };
+
+            void choose(FormatCommand f) {
+              final target = _menu;
+              _menu = null;
+              if (target != null) widget.onCommand(f, target);
+            }
+
+            String menuTip(String tip, bool available) => available
+                ? tip
+                : '$tip · ${block.reason ?? state.reason ?? protectedFormat}';
+
             Widget menu(String tooltip, Widget face, double width,
                 List<FormatCommand> commands,
                 {double height = EditorUi.target}) {
-              final available = commands.any((f) =>
-                  f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat));
-              final color = available
-                  ? scheme.onSurface
-                  : Theme.of(context).disabledColor;
+              final available = commands.any(canRun);
               return EditorMenu<FormatCommand>(
                   width: width,
                   height: height,
-                  tip: available
-                      ? tooltip
-                      : '$tooltip · ${block.reason ?? state.reason ?? protectedFormat}',
+                  tip: menuTip(tooltip, available),
                   enabled: available,
                   face: DefaultTextStyle.merge(
-                      style: TextStyle(fontSize: 13, color: color),
+                      style: TextStyle(
+                          fontSize: 13,
+                          color: available
+                              ? scheme.onSurface
+                              : Theme.of(context).disabledColor),
                       child: face),
-                  items: (context) {
-                    _menu = _takeTarget();
-                    return [
-                      for (final f in commands)
-                        editorChoice(
-                            f,
-                            EditorChoiceFace(
-                                f is InlineFormat
-                                    ? tip(f)
-                                    : labels[(f as BlockFormat).index],
-                                selected: f is InlineFormat
-                                    ? active(f)
-                                    : blockActive(f as BlockFormat),
-                                enabled: f is InlineFormat
-                                    ? enabled(f)
-                                    : canBlock(f as BlockFormat)),
-                            enabled: f is InlineFormat
-                                ? enabled(f)
-                                : canBlock(f as BlockFormat)),
-                    ];
-                  },
-                  onSelected: (f) {
-                    final target = _menu;
-                    _menu = null;
-                    if (target != null) widget.onCommand(f, target);
-                  });
+                  items: itemsFor(commands),
+                  onSelected: choose);
             }
 
             final headings = BlockFormat.values.take(7);
@@ -276,11 +281,19 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                             child: EditorIcon(symbol)))));
             Widget splitButton(BlockFormat f, EditorSymbol symbol,
                     String tooltip, List<BlockFormat> actions) =>
-                SizedBox(
-                    height: EditorUi.target,
-                    child: EditorSplitButton(
-                        action: blockButton(f, symbol),
-                        menu: menu(tooltip, arrow, arrowWidth, actions)));
+                EditorSplitButton<FormatCommand>(
+                  actionKey: ValueKey(f),
+                  symbol: symbol,
+                  tip: menuTip(labels[f.index], canBlock(f)),
+                  selected: blockActive(f),
+                  onPressed: canBlock(f)
+                      ? () => widget.onCommand(f, _takeTarget())
+                      : null,
+                  menuTip: menuTip(tooltip, actions.any(canRun)),
+                  menuEnabled: actions.any(canRun),
+                  items: itemsFor(actions),
+                  onSelected: choose,
+                );
             return TextFieldTapRegion(
                 child: Listener(
                     onPointerDown: (_) => _pressed = session.target,

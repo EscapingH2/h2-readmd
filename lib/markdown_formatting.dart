@@ -6,6 +6,7 @@ import 'package:gpt_markdown/plusparse/plusparse.dart';
 import 'package:gpt_markdown/plusparse/scanner.dart' as md;
 
 part 'block_formatting.dart';
+part 'section_formatting.dart';
 
 sealed class FormatCommand {}
 
@@ -198,11 +199,14 @@ typedef _Row = ({
   String content,
   bool blocked,
   bool plain,
+  int? fenceLine,
   _PrefixLine prefix
 });
 typedef _Checkpoint = ({
   int offset,
   md.FenceOpen? fence,
+  int? opener,
+  bool rootFence,
   int quote,
   bool uncertain,
   _ListOwner? owner,
@@ -218,6 +222,8 @@ class MarkdownFormatting {
     (
       offset: 0,
       fence: null,
+      opener: null,
+      rootFence: false,
       quote: 0,
       uncertain: false,
       owner: null,
@@ -231,6 +237,7 @@ class MarkdownFormatting {
   int _cachedPrefixEnd = 0;
   int _prefixLine = 0;
   (TextEditingValue, InlineFormat)? _template;
+  final _fenceEnds = <int, int>{};
   int scannedLines = 0;
   int parsedLines = 0;
   (int, _Row)? _recent;
@@ -240,6 +247,7 @@ class MarkdownFormatting {
   void _sync(String text) {
     if (identical(text, _source)) return;
     _recent = null;
+    _fenceEnds.clear();
     final end = _lines[_prefixLine].offset;
     if (_cachedPrefixEnd != end) {
       _prefix = _source.substring(0, end);
@@ -297,7 +305,18 @@ class MarkdownFormatting {
         content.startsWith('\t') ||
         md.isHr(content) ||
         content.trimLeft().startsWith('~~~');
-    if (fence != null && md.isFenceClose(fenceText, fence)) {
+    final opener = open != null
+        ? index
+        : fence != null
+            ? state.opener
+            : null;
+    // A quoted marker is literal text inside a top-level code block.
+    // Container-owned fences still use their existing container-relative closer.
+    final closeText = state.rootFence ? content : fenceText;
+    if (fence != null &&
+        md.isFenceClose(closeText, fence) &&
+        (!state.rootFence || md.indentWidth(closeText) <= 3)) {
+      if (opener != null) _fenceEnds[opener] = index;
       fence = null;
     } else if (open != null) {
       fence = open;
@@ -334,6 +353,14 @@ class MarkdownFormatting {
       _lines.add((
         offset: end + 1,
         fence: fence,
+        opener: fence == null ? null : opener,
+        rootFence: open == null
+            ? fence != null && state.rootFence
+            : structure.depth == 0 &&
+                structure.kind == null &&
+                structure.parent == null &&
+                structure.indent <= 3 &&
+                md.fenceOpen(content.trimLeft()) != null,
         quote: quote,
         uncertain: uncertain,
         owner: structure.nextOwner,
@@ -355,6 +382,7 @@ class MarkdownFormatting {
       content: body,
       blocked: blocked || continuation || mayContinue,
       plain: !_inlineSyntax.hasMatch(body),
+      fenceLine: opener,
       prefix: structure
     );
     _recent = (index, row);
@@ -471,6 +499,9 @@ class MarkdownFormatting {
   }
 
   TextEditingValue apply(TextEditingValue v, FormatCommand command) {
+    if (command is BlockFormat && command.section) {
+      return _applySection(v, command);
+    }
     if (command is BlockFormat) return _applyBlock(v, command);
     final f = command as InlineFormat;
     final state = status(v);

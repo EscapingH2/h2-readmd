@@ -64,6 +64,52 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('Section commands retain focus, undo as one step and respect IME and preview', (t) async {
+    await startApp(t, const MarkdownApp(initialText: 'first\nsecond'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final c = field.controller!;
+    field.focusNode!.requestFocus();
+    c.selection = const TextSelection(baseOffset: 8, extentOffset: 2);
+    final original = c.value;
+    await t.pumpAndSettle();
+    final code = find.widgetWithText(IconButton, '{ }');
+    await t.tap(code);
+    await t.pumpAndSettle();
+    final wrapped = c.value;
+    expect(wrapped.text, '```\nfirst\nsecond\n```');
+    expect(find.text('代码块已按选区涉及的完整行处理。'), findsOneWidget);
+    expect(t.widget<IconButton>(code).isSelected, isTrue);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(c.value,original);
+    await ctrl(t,LogicalKeyboardKey.keyY);
+    expect(c.value,wrapped);
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    c.value = original.copyWith(composing: const TextRange(start: 1,end: 3));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(code).onPressed,isNull);
+    c.value = original;
+    await t.binding.setSurfaceSize(const Size(720,650));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('格式'));
+    await t.pumpAndSettle();
+    expect(find.text('代码块'), findsOneWidget);
+    final rule = find.text('分隔线');
+    await t.ensureVisible(rule);
+    await t.pumpAndSettle();
+    await t.tapAt(t.getCenter(rule));
+    await t.pumpAndSettle();
+    expect(c.text,'first\nsecond\n\n---');
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(c.value,original);
+    await t.binding.setSurfaceSize(const Size(1200,800));
+    await t.pumpAndSettle();
+    await t.tap(find.text('预览'));
+    await t.pumpAndSettle();
+    expect(t.widget<IconButton>(code).onPressed,isNull);
+    expect(t.widget<IconButton>(find.widgetWithText(IconButton, '―')).onPressed,isNull);
+  }, skip: !Platform.isWindows);
+
   testWidgets('Block toolbar tracks mixed headings and applies one undoable task assignment', (t) async {
     await startApp(t, const MarkdownApp(initialText: '# 甲\n## 乙'));
     final field = t.widget<TextField>(find.byType(TextField));

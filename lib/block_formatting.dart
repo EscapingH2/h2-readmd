@@ -16,7 +16,11 @@ enum BlockFormat implements FormatCommand {
   checked,
   toggle,
   decreaseQuote,
-  clearQuote;
+  clearQuote,
+  codeBlock,
+  rule;
+
+  bool get section => this == codeBlock || this == rule;
 
   bool get changesQuote =>
       this == quote || this == decreaseQuote || this == clearQuote;

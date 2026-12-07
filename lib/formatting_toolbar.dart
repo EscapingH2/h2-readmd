@@ -4,8 +4,15 @@ import 'markdown_formatting.dart';
 
 typedef FormatTarget = ({int revision, TextEditingValue value});
 
-typedef ToolbarStatus = ({FormatStatus inline, BlockStatus block});
+typedef ToolbarStatus = ({
+  FormatStatus inline,
+  BlockStatus block,
+  bool fenced,
+  bool sectionEnabled
+});
 const _disabled = (
+  fenced: false,
+  sectionEnabled: false,
   inline: (active: 0, enabled: 0, reason: '预览模式为只读'),
   block: (
     heading: null,
@@ -67,6 +74,9 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
     _refreshTimer = null;
     value = _visibleEditor
         ? (
+            fenced: _format.inClosedFence(target.value),
+            sectionEnabled: target.value.selection.isValid &&
+                target.value.composing.isCollapsed,
             inline: _format.status(target.value),
             block: _format.blockStatus(target.value)
           )
@@ -132,7 +142,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
         const arrowWidth = 24.0;
         const groupGap = 6.0;
         final groupWidth = slot + 1 + arrowWidth + groupGap;
-        final full = box.maxWidth >= headingWidth + slot * 6 + groupWidth * 2;
+        final full = box.maxWidth >= headingWidth + slot * 8 + groupWidth * 2;
         final showHeading = full || box.maxWidth >= headingWidth + slot * 3;
         final count =
             ((box.maxWidth - (showHeading ? headingWidth : 0)) / slot).floor();
@@ -172,20 +182,25 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
               '设为已完成',
               '切换完成状态',
               '减少一级引用',
-              '取消全部引用'
+              '取消全部引用',
+              '代码块',
+              '分隔线'
             ];
-            bool blockActive(BlockFormat f) => f.heading
-                ? block.heading == f.index
-                : f == BlockFormat.quote
-                    ? block.quote
-                    : f == BlockFormat.checked
-                        ? block.checked == true
-                        : f == BlockFormat.unchecked
-                            ? block.checked == false
-                            : block.list == f;
-            bool canBlock(BlockFormat f) =>
-                block.reason == null &&
-                (f != BlockFormat.toggle || block.hasTask);
+            bool blockActive(BlockFormat f) => f == BlockFormat.codeBlock
+                ? toolbar.fenced
+                : f.heading
+                    ? block.heading == f.index
+                    : f == BlockFormat.quote
+                        ? block.quote
+                        : f == BlockFormat.checked
+                            ? block.checked == true
+                            : f == BlockFormat.unchecked
+                                ? block.checked == false
+                                : block.list == f;
+            bool canBlock(BlockFormat f) => f.section
+                ? toolbar.sectionEnabled
+                : block.reason == null &&
+                    (f != BlockFormat.toggle || block.hasTask);
             const radius = BorderRadius.all(Radius.circular(6));
             final outline = RoundedRectangleBorder(
                 borderRadius: radius,
@@ -253,7 +268,9 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                     width: slot,
                     height: 40,
                     child: IconButton(
-                        tooltip: block.reason ?? labels[f.index],
+                        tooltip: f.section && toolbar.sectionEnabled
+                            ? labels[f.index]
+                            : block.reason ?? labels[f.index],
                         isSelected: blockActive(f),
                         padding: EdgeInsets.zero,
                         style: ButtonStyle(
@@ -271,9 +288,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                                 color: canBlock(f)
                                     ? scheme.onSurface
                                     : Theme.of(context).disabledColor)),
-                        onPressed: canBlock(f)
-                            ? () => widget.onCommand(f, _takeTarget())
-                            : null));
+                        onPressed: canBlock(f) ? () => widget.onCommand(f, _takeTarget()) : null));
             Widget splitButton(BlockFormat f, String glyph, String tooltip,
                     List<BlockFormat> actions) =>
                 Padding(
@@ -382,6 +397,8 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                                 BlockFormat.task, '☑', '任务状态', taskStates),
                             splitButton(
                                 BlockFormat.quote, '❝', '引用选项', quoteActions),
+                            blockButton(BlockFormat.codeBlock, '{ }'),
+                            blockButton(BlockFormat.rule, '―'),
                           ] else
                             menu('格式', const Center(child: Text('格式')), slot, [
                               ...InlineFormat.values.skip(visible),
@@ -392,6 +409,8 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                               ...taskStates,
                               BlockFormat.quote,
                               ...quoteActions,
+                              BlockFormat.codeBlock,
+                              BlockFormat.rule,
                             ]),
                         ])));
           },

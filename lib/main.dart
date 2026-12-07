@@ -241,6 +241,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       if (next == null) return;
       _documentUndo.replace(next);
       _editorFocus.requestFocus();
+      if (command == BlockFormat.codeBlock && SectionFormatting.partialLines(target.value)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('代码块已按选区涉及的完整行处理。')));
+      }
     } on FormatUnavailable catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.reason)));
     }

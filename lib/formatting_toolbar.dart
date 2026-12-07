@@ -48,6 +48,8 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
     _refresh();
   }
 
+  bool get editable => _visibleEditor;
+
   FormatTarget get target {
     final v = editor.value;
     // A new empty field has no selection until its first focus.
@@ -109,15 +111,24 @@ extension FormatPresentation on InlineFormat {
   String get hint => '$label  $marker文字$marker';
 }
 
+enum _Group {
+  text(EditorSymbol.textGroup, '文字格式', 4 * EditorUi.target),
+  paragraph(EditorSymbol.paragraphGroup, '段落格式',
+      headingWidth + 4 * EditorUi.target + 2 * EditorSplitButton.arrowWidth),
+  block(EditorSymbol.blockGroup, '区块格式', 2 * EditorUi.target);
+
+  const _Group(this.icon, this.tip, this.width);
+  static const headingWidth = 78.0;
+  final EditorSymbol icon;
+  final String tip;
+  final double width;
+}
+
 class FormattingToolbar extends StatefulWidget {
   const FormattingToolbar(
-      {super.key,
-      required this.session,
-      required this.onCommand,
-      required this.slot});
+      {super.key, required this.session, required this.onCommand});
   final FormattingSession session;
   final void Function(FormatCommand, FormatTarget) onCommand;
-  final double slot;
 
   @override
   State<FormattingToolbar> createState() => _FormattingToolbarState();
@@ -125,246 +136,274 @@ class FormattingToolbar extends StatefulWidget {
 
 class _FormattingToolbarState extends State<FormattingToolbar> {
   FormatTarget? _pressed;
-  FormattingSession get session => widget.session;
-  double get slot => widget.slot;
   FormatTarget _takeTarget() {
-    final target = _pressed ?? session.target;
+    final target = _pressed ?? widget.session.target;
     _pressed = null;
     return target;
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        const headingWidth = 78.0;
-        const groupGap = 6.0;
-        final groupWidth = EditorUi.target + EditorSplitButton.arrowWidth;
-        final full = box.maxWidth >=
-            headingWidth + slot * 8 + groupWidth * 2 + groupGap * 2;
-        final showHeading =
-            full || box.maxWidth >= headingWidth + groupGap + slot * 3;
-        final count =
-            ((box.maxWidth - (showHeading ? headingWidth + groupGap : 0)) /
-                    slot)
-                .floor();
-        final visible = full || count >= 5
-            ? 4
-            : count >= 3
-                ? 2
-                : count >= 2
-                    ? 1
-                    : 0;
-        return ValueListenableBuilder<ToolbarStatus>(
-          valueListenable: session,
-          builder: (context, toolbar, _) {
-            final state = toolbar.inline, block = toolbar.block;
-            final scheme = Theme.of(context).colorScheme;
-            bool enabled(InlineFormat f) => state.enabled & f.bit != 0;
-            bool active(InlineFormat f) => state.active & f.bit != 0;
-            String tip(InlineFormat f) => [
-                  f.hint,
-                  if (f == InlineFormat.bold) 'Ctrl+B',
-                  if (f == InlineFormat.italic) 'Ctrl+I',
-                  if (!enabled(f)) state.reason ?? protectedFormat,
-                ].join('  ');
-            const labels = [
-              '正文',
-              '标题1',
-              '标题2',
-              '标题3',
-              '标题4',
-              '标题5',
-              '标题6',
-              '无序列表',
-              '有序列表',
-              '任务列表',
-              '增加一级引用',
-              '设为未完成',
-              '设为已完成',
-              '切换完成状态',
-              '减少一级引用',
-              '取消全部引用',
-              '代码块',
-              '分隔线'
-            ];
-            bool blockActive(BlockFormat f) => f == BlockFormat.codeBlock
-                ? toolbar.fenced
-                : f.heading
-                    ? block.heading == f.index
-                    : f == BlockFormat.quote
-                        ? block.quote
-                        : f == BlockFormat.checked
-                            ? block.checked == true
-                            : f == BlockFormat.unchecked
-                                ? block.checked == false
-                                : block.list == f;
-            bool canBlock(BlockFormat f) => f.section
-                ? toolbar.sectionEnabled
-                : block.reason == null &&
-                    (f != BlockFormat.toggle || block.hasTask);
-            final outline = EditorUi.outline(context);
-            bool canRun(FormatCommand f) =>
-                f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat);
-
-            EditorMenuItemsBuilder itemsFor(List<FormatCommand> commands) =>
-                (context) {
-                  final target = _takeTarget();
-                  return [
-                    for (final f in commands)
-                      EditorMenuItem(
-                          onPressed: canRun(f)
-                              ? () => widget.onCommand(f, target)
-                              : null,
-                          child: EditorChoiceFace(
-                              f is InlineFormat
-                                  ? tip(f)
-                                  : labels[(f as BlockFormat).index],
-                              selected: f is InlineFormat
-                                  ? active(f)
-                                  : blockActive(f as BlockFormat),
-                              enabled: canRun(f)))
-                  ];
-                };
-
-            String menuTip(String tip, bool available) => available
-                ? tip
-                : '$tip · ${block.reason ?? state.reason ?? protectedFormat}';
-
-            Widget menu(String tooltip, Widget face, double width,
-                List<FormatCommand> commands,
-                {double height = EditorUi.target}) {
-              final available = commands.any(canRun);
-              return EditorMenu(
-                  width: width,
-                  height: height,
-                  tip: menuTip(tooltip, available),
-                  enabled: available,
-                  face: DefaultTextStyle.merge(
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: available
-                              ? scheme.onSurface
-                              : Theme.of(context).disabledColor),
-                      child: face),
-                  items: itemsFor(commands));
+  Widget build(BuildContext context) => TextFieldTapRegion(
+      child: Listener(
+          onPointerDown: (_) => _pressed = widget.session.target,
+          onPointerCancel: (_) => _pressed = null,
+          onPointerUp: (_) => scheduleMicrotask(() => _pressed = null),
+          child: LayoutBuilder(builder: (context, box) {
+            var needed = _Group.values
+                .fold<double>(2 * EditorUi.groupGap, (n, g) => n + g.width);
+            final collapsed = <_Group>{};
+            for (final g in _Group.values.reversed) {
+              if (needed <= box.maxWidth) break;
+              needed -= g.width - EditorUi.groupTrigger;
+              collapsed.add(g);
             }
+            return ValueListenableBuilder<ToolbarStatus>(
+                valueListenable: widget.session,
+                builder: (context, status, _) =>
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      for (final g in _Group.values) ...[
+                        if (g != _Group.text)
+                          const SizedBox(width: EditorUi.groupGap),
+                        if (collapsed.contains(g))
+                          _trigger(context, g)
+                        else
+                          _controls(context, g, status),
+                      ],
+                    ]));
+          })));
 
-            final headings = BlockFormat.values.take(7);
-            const taskStates = [
-              BlockFormat.unchecked,
-              BlockFormat.checked,
-              BlockFormat.toggle
-            ];
-            const quoteActions = [
-              BlockFormat.decreaseQuote,
-              BlockFormat.clearQuote
-            ];
-            Widget blockButton(BlockFormat f, EditorSymbol symbol) => SizedBox(
-                width: slot,
-                child: Center(
-                    child: SizedBox.square(
-                        dimension: EditorUi.target,
-                        child: EditorAction(
-                            buttonKey: ValueKey(f),
-                            tip: canBlock(f)
-                                ? labels[f.index]
-                                : '${labels[f.index]} · ${block.reason ?? protectedFormat}',
-                            selected: blockActive(f),
-                            onPressed: canBlock(f)
-                                ? () => widget.onCommand(f, _takeTarget())
-                                : null,
-                            child: EditorIcon(symbol)))));
-            Widget splitButton(BlockFormat f, EditorSymbol symbol,
-                    String tooltip, List<BlockFormat> actions) =>
-                EditorSplitButton(
-                  actionKey: ValueKey(f),
-                  symbol: symbol,
-                  tip: menuTip(labels[f.index], canBlock(f)),
-                  selected: blockActive(f),
-                  onPressed: canBlock(f)
-                      ? () => widget.onCommand(f, _takeTarget())
-                      : null,
-                  menuTip: menuTip(tooltip, actions.any(canRun)),
-                  menuEnabled: actions.any(canRun),
-                  items: itemsFor(actions),
-                );
-            return TextFieldTapRegion(
-                child: Listener(
-                    onPointerDown: (_) => _pressed = session.target,
-                    onPointerCancel: (_) => _pressed = null,
-                    onPointerUp: (_) =>
-                        scheduleMicrotask(() => _pressed = null),
-                    child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (final f in InlineFormat.values.take(visible))
-                            SizedBox(
-                                width: slot,
-                                child: Center(
-                                    child: SizedBox.square(
-                                        dimension: EditorUi.target,
-                                        child: EditorAction(
-                                            buttonKey: ValueKey(f),
-                                            tip: tip(f),
-                                            selected: active(f),
-                                            onPressed: enabled(f)
-                                                ? () => widget.onCommand(
-                                                    f, _takeTarget())
-                                                : null,
-                                            child: EditorIcon(switch (f) {
-                                              InlineFormat.bold =>
-                                                EditorSymbol.bold,
-                                              InlineFormat.italic =>
-                                                EditorSymbol.italic,
-                                              InlineFormat.strike =>
-                                                EditorSymbol.strike,
-                                              InlineFormat.code =>
-                                                EditorSymbol.code,
-                                            }))))),
-                          if (showHeading) ...[
-                            const SizedBox(width: groupGap),
-                            Material(
-                              color: scheme.surface,
-                              shape: outline,
-                              clipBehavior: Clip.antiAlias,
-                              child: menu(
-                                  '段落样式',
-                                  EditorDropdownFace(block.heading == null
-                                      ? ''
-                                      : labels[block.heading!]),
-                                  headingWidth,
-                                  headings.toList(),
-                                  height: EditorUi.target),
-                            ),
-                          ],
-                          if (full) ...[
-                            blockButton(
-                                BlockFormat.bullet, EditorSymbol.bullet),
-                            blockButton(
-                                BlockFormat.ordered, EditorSymbol.ordered),
-                            splitButton(BlockFormat.task, EditorSymbol.task,
-                                '任务状态', taskStates),
-                            splitButton(BlockFormat.quote, EditorSymbol.quote,
-                                '引用选项', quoteActions),
-                            const SizedBox(width: groupGap),
-                            blockButton(
-                                BlockFormat.codeBlock, EditorSymbol.block),
-                            blockButton(BlockFormat.rule, EditorSymbol.rule),
-                          ] else
-                            menu('格式', const Center(child: Text('格式')), slot, [
-                              ...InlineFormat.values.skip(visible),
-                              if (!showHeading) ...headings,
-                              BlockFormat.bullet,
-                              BlockFormat.ordered,
-                              BlockFormat.task,
-                              ...taskStates,
-                              BlockFormat.quote,
-                              ...quoteActions,
-                              BlockFormat.codeBlock,
-                              BlockFormat.rule,
-                            ]),
-                        ])));
-          },
+  Widget _trigger(BuildContext context, _Group group) {
+    final scheme = Theme.of(context).colorScheme;
+    return EditorMenu(
+        key: ValueKey(group),
+        tip: group.tip,
+        enabled: widget.session.editable,
+        width: EditorUi.groupTrigger,
+        style: EditorUi.button(context).copyWith(
+            side: WidgetStateProperty.resolveWith((states) => BorderSide(
+                color: states.contains(WidgetState.focused)
+                    ? scheme.primary
+                    : scheme.outlineVariant))),
+        face: Row(mainAxisSize: MainAxisSize.min, children: [
+          EditorIcon(group.icon),
+          const SizedBox(width: 2),
+          const EditorIcon(EditorSymbol.down, size: 10),
+        ]),
+        items: (_) {
+          final captured = _takeTarget();
+          return [
+            ValueListenableBuilder<ToolbarStatus>(
+                valueListenable: widget.session,
+                builder: (panel, status, _) => Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: _controls(panel, group, status,
+                        captured: captured,
+                        closePanel: MenuController.maybeOf(panel)!.close)))
+          ];
+        });
+  }
+
+  Widget _controls(BuildContext context, _Group group, ToolbarStatus toolbar,
+      {FormatTarget? captured, VoidCallback? closePanel}) {
+    void execute(FormatCommand f, FormatTarget target) {
+      closePanel?.call();
+      widget.onCommand(f, target);
+    }
+
+    final state = toolbar.inline, block = toolbar.block;
+    final scheme = Theme.of(context).colorScheme;
+    bool enabled(InlineFormat f) => state.enabled & f.bit != 0;
+    bool active(InlineFormat f) => state.active & f.bit != 0;
+    String tip(InlineFormat f) => [
+          f.hint,
+          if (f == InlineFormat.bold) 'Ctrl+B',
+          if (f == InlineFormat.italic) 'Ctrl+I',
+          if (!enabled(f)) state.reason ?? protectedFormat,
+        ].join('  ');
+    const labels = [
+      '正文',
+      '标题1',
+      '标题2',
+      '标题3',
+      '标题4',
+      '标题5',
+      '标题6',
+      '无序列表',
+      '有序列表',
+      '任务列表',
+      '增加一级引用',
+      '设为未完成',
+      '设为已完成',
+      '切换完成状态',
+      '减少一级引用',
+      '取消全部引用',
+      '代码块',
+      '分隔线'
+    ];
+    bool blockActive(BlockFormat f) => f == BlockFormat.codeBlock
+        ? toolbar.fenced
+        : f.heading
+            ? block.heading == f.index
+            : f == BlockFormat.quote
+                ? block.quote
+                : f == BlockFormat.checked
+                    ? block.checked == true
+                    : f == BlockFormat.unchecked
+                        ? block.checked == false
+                        : block.list == f;
+    bool canBlock(BlockFormat f) => f.section
+        ? toolbar.sectionEnabled
+        : block.reason == null && (f != BlockFormat.toggle || block.hasTask);
+    final outline = EditorUi.outline(context);
+    bool canRun(FormatCommand f) =>
+        f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat);
+
+    EditorMenuItemsBuilder itemsFor(List<FormatCommand> commands) => (context) {
+          final target = captured ?? _takeTarget();
+          return [
+            for (final f in commands)
+              EditorMenuItem(
+                  onPressed: canRun(f) ? () => execute(f, target) : null,
+                  child: EditorChoiceFace(
+                      f is InlineFormat
+                          ? tip(f)
+                          : labels[(f as BlockFormat).index],
+                      selected: f is InlineFormat
+                          ? active(f)
+                          : blockActive(f as BlockFormat),
+                      enabled: canRun(f)))
+          ];
+        };
+
+    String menuTip(String tip, bool available) => available
+        ? tip
+        : '$tip · ${block.reason ?? state.reason ?? protectedFormat}';
+
+    Widget menu(
+        String tooltip, Widget face, double width, List<FormatCommand> commands,
+        {double height = EditorUi.target}) {
+      final available = commands.any(canRun);
+      return EditorMenu(
+          width: width,
+          height: height,
+          tip: menuTip(tooltip, available),
+          enabled: available,
+          face: DefaultTextStyle.merge(
+              style: TextStyle(
+                  fontSize: 13,
+                  color: available
+                      ? scheme.onSurface
+                      : Theme.of(context).disabledColor),
+              child: face),
+          items: itemsFor(commands));
+    }
+
+    final headings = BlockFormat.values.take(7);
+    const taskStates = [
+      BlockFormat.unchecked,
+      BlockFormat.checked,
+      BlockFormat.toggle
+    ];
+    const quoteActions = [BlockFormat.decreaseQuote, BlockFormat.clearQuote];
+    Widget blockButton(BlockFormat f, EditorSymbol symbol) => SizedBox(
+        width: EditorUi.target,
+        child: Center(
+            child: SizedBox.square(
+                dimension: EditorUi.target,
+                child: EditorAction(
+                    buttonKey: ValueKey(f),
+                    tip: canBlock(f)
+                        ? labels[f.index]
+                        : '${labels[f.index]} · ${block.reason ?? protectedFormat}',
+                    selected: blockActive(f),
+                    onPressed: canBlock(f)
+                        ? () => execute(f, captured ?? _takeTarget())
+                        : null,
+                    child: EditorIcon(symbol)))));
+    Widget splitButton(BlockFormat f, EditorSymbol symbol, String tooltip,
+            List<BlockFormat> actions) =>
+        EditorSplitButton(
+          actionKey: ValueKey(f),
+          symbol: symbol,
+          tip: menuTip(labels[f.index], canBlock(f)),
+          selected: blockActive(f),
+          onPressed:
+              canBlock(f) ? () => execute(f, captured ?? _takeTarget()) : null,
+          menuTip: menuTip(tooltip, actions.any(canRun)),
+          menuEnabled: actions.any(canRun),
+          items: itemsFor(actions),
         );
-      });
+    Widget inlineButton(InlineFormat f) => SizedBox(
+        width: EditorUi.target,
+        child: Center(
+            child: SizedBox.square(
+                dimension: EditorUi.target,
+                child: EditorAction(
+                    buttonKey: ValueKey(f),
+                    tip: tip(f),
+                    selected: active(f),
+                    onPressed: enabled(f)
+                        ? () => execute(f, captured ?? _takeTarget())
+                        : null,
+                    child: EditorIcon(switch (f) {
+                      InlineFormat.bold => EditorSymbol.bold,
+                      InlineFormat.italic => EditorSymbol.italic,
+                      InlineFormat.strike => EditorSymbol.strike,
+                      InlineFormat.code => EditorSymbol.code,
+                    })))));
+    Widget heading() => Material(
+          color: scheme.surface,
+          shape: outline,
+          clipBehavior: Clip.antiAlias,
+          child: menu(
+              '段落样式',
+              EditorDropdownFace(
+                  block.heading == null ? '' : labels[block.heading!]),
+              _Group.headingWidth,
+              headings.toList(),
+              height: EditorUi.target),
+        );
+
+    final rows = switch (group) {
+      _Group.text => [
+          [inlineButton(InlineFormat.bold), inlineButton(InlineFormat.italic)],
+          [inlineButton(InlineFormat.strike), inlineButton(InlineFormat.code)],
+        ],
+      _Group.paragraph => [
+          [
+            heading(),
+            blockButton(BlockFormat.bullet, EditorSymbol.bullet),
+            blockButton(BlockFormat.ordered, EditorSymbol.ordered)
+          ],
+          [
+            splitButton(
+                BlockFormat.task, EditorSymbol.task, '任务状态', taskStates),
+            splitButton(
+                BlockFormat.quote, EditorSymbol.quote, '引用选项', quoteActions)
+          ],
+        ],
+      _Group.block => [
+          [
+            blockButton(BlockFormat.codeBlock, EditorSymbol.block),
+            blockButton(BlockFormat.rule, EditorSymbol.rule)
+          ]
+        ],
+    };
+    if (closePanel == null) {
+      return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: rows.expand((row) => row).toList());
+    }
+    return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: EditorUi.groupGap,
+        children: [
+          for (final row in rows)
+            Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: EditorUi.groupGap,
+                children: row),
+        ]);
+  }
 }

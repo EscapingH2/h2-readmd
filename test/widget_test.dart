@@ -95,10 +95,10 @@ void main() {
     c.value = original;
     await t.binding.setSurfaceSize(const Size(720,650));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('格式'));
+    await t.tap(find.byTooltip('区块格式'));
     await t.pumpAndSettle();
-    expect(find.text('代码块'), findsOneWidget);
-    final rule = find.text('分隔线');
+    expect(find.byKey(const ValueKey(BlockFormat.codeBlock)), findsOneWidget);
+    final rule = find.byKey(const ValueKey(BlockFormat.rule));
     await t.ensureVisible(rule);
     await t.pumpAndSettle();
     await t.tapAt(t.getCenter(rule));
@@ -199,18 +199,20 @@ void main() {
     expect(c.text, '> 甲\n> > 乙');
     await ctrl(t, LogicalKeyboardKey.keyY);
     expect(c.text, '甲\n乙');
-    await t.binding.setSurfaceSize(const Size(720, 650));
+    await t.binding.setSurfaceSize(const Size(600, 250));
     await t.pumpAndSettle();
-    for (final tip in ['任务列表', '任务状态', '增加一级引用', '引用选项']) {
-      expect(find.byTooltip(tip), findsNothing);
-    }
-    await t.tap(find.byTooltip('格式'));
+    expect(find.byTooltip('任务状态'), findsNothing);
+    await t.tap(find.byTooltip('段落格式'));
     await t.pumpAndSettle();
-    for (final label in ['任务列表', '设为未完成', '设为已完成', '切换完成状态',
-                         '增加一级引用', '减少一级引用', '取消全部引用']) {
-      expect(find.text(label), findsOneWidget);
-    }
-    await t.tapAt(t.getCenter(find.text('增加一级引用')));
+    await t.tap(find.byTooltip('引用选项'));
+    await t.pumpAndSettle();
+    expect(find.text('取消全部引用'), findsOneWidget);
+    await t.tap(find.text('减少一级引用'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('引用选项'), findsNothing);
+    await t.tap(find.byTooltip('段落格式'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey(BlockFormat.quote)));
     await t.pumpAndSettle();
     expect(c.text, '> 甲\n> 乙');
     expect(t.takeException(), isNull);
@@ -262,21 +264,21 @@ void main() {
     field.focusNode!.requestFocus();
     final c = field.controller!;
     c.selection = const TextSelection(baseOffset: 4, extentOffset: 2);
-    await t.binding.setSurfaceSize(const Size(240, 600));
+    await t.binding.setSurfaceSize(const Size(396, 250));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('格式'));
+    await t.tap(find.byTooltip('文字格式'));
     await t.pumpAndSettle();
-    await t.tapAt(t.getCenter(find.textContaining('删除线').last));
+    await t.tap(find.byKey(const ValueKey(InlineFormat.strike)));
     await t.pumpAndSettle();
     expect(c.text, '普通~~任务~~');
     expect(c.selection.textInside(c.text), '任务');
     expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
     expect(field.focusNode!.hasFocus, isTrue);
-    await t.tap(find.byTooltip('格式'));
+    await t.tap(find.byTooltip('文字格式'));
     await t.pumpAndSettle();
     c.value = const TextEditingValue(text: '新正文', selection: TextSelection.collapsed(offset: 2));
     await t.pump();
-    await t.tapAt(t.getCenter(find.textContaining('加粗').last));
+    await t.tap(find.byKey(const ValueKey(InlineFormat.bold)));
     await t.pumpAndSettle();
     expect(c.text, '新正文');
     await t.binding.setSurfaceSize(const Size(1200, 800));
@@ -830,30 +832,97 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   }, skip: !Platform.isWindows);
 
-  testWidgets('Windows toolbar keeps file actions visible at every width',
-      (tester) async {
-    await startApp(tester, const MarkdownApp());
-    for (final width in [180.0, 240.0, 300.0, 320.0, 360.0, 400.0, 640.0, 800.0, 1920.0]) {
-      await tester.binding.setSurfaceSize(Size(width, 800));
-      await tester.pumpAndSettle();
+  testWidgets('Windows toolbar folds block, paragraph and text at their measured widths', (t) async {
+    await startApp(t, const MarkdownApp());
+    for (final width in [740.0, 739.0, 710.0, 709.0, 494.0, 493.0, 396.0, 300.0]) {
+      await t.binding.setSurfaceSize(Size(width, 250));
+      await t.pumpAndSettle();
+      final tips = [
+        '保存','撤销','重做','更多',
+        if (width < 494) '文字格式',
+        if (width < 710) '段落格式',
+        if (width < 740) '区块格式',
+        '分栏','编辑','预览',
+      ];
       Rect? previous;
-      for (final tip in [if (width >= 320) ...['分栏', '编辑', '预览'],
-          if (width >= 320 && width <= 640) '格式', '新建', '打开', '保存', '更多']) {
-        final finder = find.byTooltip(tip);
-        expect(finder, findsOneWidget);
-        final rect = tester.getRect(finder);
+      for (final tip in tips) {
+        final button = find.byTooltip(tip);
+        expect(button, findsOneWidget);
+        final rect = t.getRect(button);
         expect(rect.width, greaterThanOrEqualTo(32));
         expect(rect.height, greaterThanOrEqualTo(32));
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(width));
+        if (width >= 396) expect(rect.right, lessThanOrEqualTo(width));
         if (previous != null) expect(rect.left, greaterThanOrEqualTo(previous.right));
         previous = rect;
       }
-      expect(find.text('Untitled.md'), findsNothing);
-      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey(InlineFormat.bold)), width >= 494 ? findsOneWidget : findsNothing);
+      expect(find.byType(EditorDropdownFace), width >= 710 ? findsOneWidget : findsNothing);
+      expect(find.byKey(const ValueKey(BlockFormat.rule)), width >= 740 ? findsOneWidget : findsNothing);
+      expect(find.byTooltip('格式'), findsNothing);
+      expect(find.byTooltip('新建'), findsNothing);
+      expect(find.byTooltip('打开'), findsNothing);
+      expect(t.widget<Scaffold>(find.byType(Scaffold)).appBar!.preferredSize.height, 48);
+      expect(t.takeException(), isNull);
     }
-    await tester.pumpWidget(const SizedBox.shrink());
+    await t.tap(find.byTooltip('更多'));
+    await t.pumpAndSettle();
+    expect(find.text('新建'), findsOneWidget);
+    expect(find.text('打开'), findsOneWidget);
   }, skip: !Platform.isWindows);
+
+  for (final brightness in Brightness.values) {
+    testWidgets('Compact panels keep the target, history and first click in ${brightness.name}', (t) async {
+      t.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+      await startApp(t, const MarkdownApp(initialText: 'abc'));
+      await t.binding.setSurfaceSize(const Size(396,250));
+      final field = t.widget<TextField>(find.byType(TextField));
+      final c = field.controller!;
+      field.focusNode!.requestFocus();
+      c.selection = const TextSelection(baseOffset:3, extentOffset:0);
+      await t.pumpAndSettle();
+      final original = c.value;
+      Future<void> click(String tip) async {
+        await t.tap(find.byTooltip(tip)); await t.pumpAndSettle();
+      }
+      bool enabled(String tip) => t.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tip)).onPressed != null;
+      expect(enabled('撤销'), isFalse);
+      expect(enabled('重做'), isFalse);
+      await click('区块格式');
+      await click('段落格式');
+      expect(find.byKey(const ValueKey(BlockFormat.rule)), findsNothing);
+      await click('段落样式');
+      final last = find.text('标题6');
+      await t.ensureVisible(last); await t.pumpAndSettle();
+      await t.tap(last); await t.pumpAndSettle();
+      expect(c.text, '###### abc');
+      expect(find.byType(EditorDropdownFace), findsNothing);
+      expect(enabled('撤销'), isTrue);
+      await click('文字格式');
+      await click('撤销');
+      expect(c.value, original);
+      expect(find.byKey(const ValueKey(InlineFormat.bold)), findsNothing);
+      expect(enabled('重做'), isTrue);
+      await click('区块格式');
+      await click('重做');
+      expect(c.text, '###### abc');
+      await click('段落格式');
+      await click('任务状态');
+      await t.tap(find.text('设为已完成')); await t.pumpAndSettle();
+      expect(c.text, contains('[x]'));
+      expect(find.byTooltip('任务状态'), findsNothing);
+      expect(field.focusNode!.hasFocus, isTrue);
+      await click('段落格式');
+      await t.sendKeyEvent(LogicalKeyboardKey.escape); await t.pumpAndSettle();
+      expect(find.byType(EditorDropdownFace), findsNothing);
+      await click('文字格式');
+      await click('预览');
+      for (final tip in ['撤销','重做','区块格式','段落格式','文字格式']) {
+        expect(enabled(tip), isFalse, reason:tip);
+      }
+      expect(t.takeException(), isNull);
+    }, skip: !Platform.isWindows);
+  }
 
   for (final outcome in ['cancel', 'conflict', 'recovery', 'edit during save', 'overwrite']) {
     testWidgets('Save As preserves editor state: $outcome', (tester) async {
@@ -932,6 +1001,35 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !Platform.isWindows);
 
+  testWidgets('Minimum window keeps the close actions and replace panel usable', (t) async {
+    await startApp(t, const MarkdownApp());
+    await t.binding.setSurfaceSize(const Size(396, 250));
+    await t.enterText(find.byType(TextField), 'draft');
+    await ctrl(t, LogicalKeyboardKey.keyH);
+    expect(find.widgetWithText(TextField, '替换为'), findsOneWidget);
+    final replaceAll = find.text('全部替换');
+    await t.ensureVisible(replaceAll); await t.pumpAndSettle();
+    expect(replaceAll.hitTestable(), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape); await t.pumpAndSettle();
+    final page = t.state(find.byType(EditorPage)) as WindowListener;
+    final methods = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowChannel, (call) async {methods.add(call.method); return null;});
+    for (final choice in ['取消', '不保存']) {
+      page.onWindowClose(); await t.pumpAndSettle();
+      for (final label in ['取消','不保存','保存']) {
+        final button = find.ancestor(of:find.text(label), matching:find.byWidgetPredicate((w) => w is ButtonStyleButton)).first;
+        final rect = t.getRect(button);
+        expect(rect.top, greaterThanOrEqualTo(0)); expect(rect.bottom, lessThanOrEqualTo(250));
+        expect(rect.left, greaterThanOrEqualTo(0)); expect(rect.right, lessThanOrEqualTo(396));
+        expect(button.hitTestable(), findsOneWidget);
+      }
+      await t.tap(find.text(choice)); await t.pumpAndSettle();
+      expect(methods.contains('close'), choice == '不保存');
+    }
+    expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
   for (final outcome in ['saved', 'failure', 'edited']) {
     testWidgets('Close rechecks snapshot after save: $outcome', (tester) async {
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -945,6 +1043,7 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
       const path = r'C:\docs\close.md';
       await startApp(tester, const MarkdownApp(initialPath: path, initialVersion: 'opened'));
+      await tester.binding.setSurfaceSize(const Size(396, 250));
       final controller = tester.widget<TextField>(find.byType(TextField)).controller!;
       controller.text = 'draft';
       await tester.pumpAndSettle();

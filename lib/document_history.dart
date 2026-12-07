@@ -92,6 +92,9 @@ class DocumentHistory {
     _apply();
   }
 
+  bool get canUndo => _index > 0;
+  bool get canRedo => _index + 1 < _states.length;
+
   void undo() {
     if (!controller.value.composing.isCollapsed && controller.text != _states[_index].text) {
       _apply();

@@ -2,6 +2,16 @@ import 'package:flutter/material.dart';
 
 abstract final class EditorUi {
   static const toolbar = 48.0, icon = 18.0, target = 34.0, menuItem = 38.0;
+  static const groupTrigger = 38.0,
+      groupGap = 6.0,
+      regionGap = 8.0,
+      toolbarInset = 8.0;
+  // Four file/history actions, three view actions and three collapsed groups.
+  static const minimumToolbarWidth = 7 * target +
+      3 * groupTrigger +
+      2 * groupGap +
+      2 * regionGap +
+      2 * toolbarInset;
   static const radius = BorderRadius.all(Radius.circular(6));
   static const menuRadius = BorderRadius.all(Radius.circular(8));
   static RoundedRectangleBorder outline(BuildContext c) =>

@@ -623,6 +623,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     final answer = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         title: const Text('有未保存的修改'),
         content: const Text('保存当前文档后继续？'),
         actions: [
@@ -777,8 +779,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     context: context,
     barrierDismissible: false,
     builder: (context) => AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       title: Text(title),
-      content: SingleChildScrollView(child: SelectableText(message)),
+      content: SelectableText(message),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('知道了'))],
     ),
   );
@@ -1022,6 +1026,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _toolbarMore() => EditorMenu(
     tip: '更多', face: const EditorIcon(EditorSymbol.more), enabled: true, width: EditorUi.target,
     items: (_) => [
+      EditorMenuItem(onPressed: _newFile, child: const Text('新建')),
+      EditorMenuItem(onPressed: _open, child: const Text('打开')),
       EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), child: const Text('另存为')),
       EditorMenuItem(onPressed: () => _openFind(false), child: const Text('查找  Ctrl+F')),
       EditorMenuItem(onPressed: () => _openFind(true), child: const Text('替换  Ctrl+H')),
@@ -1046,24 +1052,31 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
               SizedBox.square(dimension: slot, child: EditorAction(
                 tip: tip, onPressed: callback, child: EditorIcon(icon),
               ));
+          final canEdit = _view != ViewMode.preview && _controller.value.composing.isCollapsed;
+          void historyAction(VoidCallback change) {
+            change();
+            _editorFocus.requestFocus();
+          }
           final controls = Row(children: [
+            action('保存', EditorSymbol.save, _busy ? null : () => _save()),
+            TextFieldTapRegion(child: Row(children: [
+              action('撤销', EditorSymbol.undo, canEdit && _documentUndo.canUndo ? () => historyAction(_documentUndo.undo) : null),
+              action('重做', EditorSymbol.redo, canEdit && _documentUndo.canRedo ? () => historyAction(_documentUndo.redo) : null),
+            ])),
+            _toolbarMore(),
+            const SizedBox(width: EditorUi.regionGap),
+            Expanded(child: FormattingToolbar(session: _formatting, onCommand: _format)),
+            const SizedBox(width: EditorUi.regionGap),
             _viewControl(ViewMode.both, '分栏', EditorSymbol.columns),
             _viewControl(ViewMode.editor, '编辑', EditorSymbol.edit),
             _viewControl(ViewMode.preview, '预览', EditorSymbol.preview),
-            Expanded(child: FormattingToolbar(session: _formatting, onCommand: _format, slot: slot)),
-            action('新建', EditorSymbol.newFile, _newFile),
-            action('打开', EditorSymbol.open, _open),
-            action('保存', EditorSymbol.save, _busy ? null : () => _save()),
-            SizedBox.square(dimension: slot,
-              child: _toolbarMore()),
           ]);
-          // The native window enforces the desktop minimum. In smaller embedded
-          // layouts, keep full-size controls and expose them by horizontal scrolling.
           return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: width < slot * 8 + 16
-                ? SingleChildScrollView(scrollDirection: Axis.horizontal, reverse: true,
-                    child: SizedBox(width: slot * 8, height: EditorUi.target, child: controls))
+            padding: const EdgeInsets.symmetric(horizontal: EditorUi.toolbarInset),
+            child: width < EditorUi.minimumToolbarWidth
+                ? SingleChildScrollView(scrollDirection: Axis.horizontal,
+                    child: SizedBox(width: EditorUi.minimumToolbarWidth - 2 * EditorUi.toolbarInset,
+                      height: EditorUi.target, child: controls))
                 : controls,
           );
         }),

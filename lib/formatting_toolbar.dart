@@ -128,8 +128,11 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        const headingWidth = 76.0;
-        final full = box.maxWidth >= headingWidth + slot * 9;
+        const headingWidth = 86.0;
+        const arrowWidth = 24.0;
+        const groupGap = 6.0;
+        final groupWidth = slot + 1 + arrowWidth + groupGap;
+        final full = box.maxWidth >= headingWidth + slot * 6 + groupWidth * 2;
         final showHeading = full || box.maxWidth >= headingWidth + slot * 3;
         final count =
             ((box.maxWidth - (showHeading ? headingWidth : 0)) / slot).floor();
@@ -164,10 +167,12 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
               '无序列表',
               '有序列表',
               '任务列表',
-              '引用',
+              '增加一级引用',
               '设为未完成',
               '设为已完成',
-              '切换完成状态'
+              '切换完成状态',
+              '减少一级引用',
+              '取消全部引用'
             ];
             bool blockActive(BlockFormat f) => f.heading
                 ? block.heading == f.index
@@ -181,13 +186,22 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             bool canBlock(BlockFormat f) =>
                 block.reason == null &&
                 (f != BlockFormat.toggle || block.hasTask);
-            Widget menu(String tooltip, String label, double width,
-                List<FormatCommand> commands) {
+            const radius = BorderRadius.all(Radius.circular(6));
+            final outline = RoundedRectangleBorder(
+                borderRadius: radius,
+                side: BorderSide(color: scheme.outlineVariant));
+            const arrow = SizedBox(width: 18, child: Center(child: Text('▾')));
+            Widget menu(String tooltip, Widget face, double width,
+                List<FormatCommand> commands,
+                {double height = 40}) {
               final available = commands.any((f) =>
                   f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat));
+              final color = available
+                  ? scheme.onSurface
+                  : Theme.of(context).disabledColor;
               return SizedBox(
                   width: width,
-                  height: 40,
+                  height: height,
                   child: PopupMenuButton<FormatCommand>(
                     tooltip: available
                         ? tooltip
@@ -195,13 +209,10 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                     requestFocus: false,
                     enabled: available,
                     padding: EdgeInsets.zero,
-                    icon: Text(label,
-                        maxLines: 1,
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: available
-                                ? scheme.onSurface
-                                : Theme.of(context).disabledColor)),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(fontSize: 13, color: color),
+                      child: face,
+                    ),
                     itemBuilder: (_) {
                       _menu = _takeTarget();
                       return [
@@ -228,29 +239,65 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             }
 
             final headings = BlockFormat.values.take(7);
-            final taskStates =
-                BlockFormat.values.skip(BlockFormat.unchecked.index);
-            Widget blockButton(BlockFormat f, String glyph) => SizedBox(
-                width: slot,
-                height: 40,
-                child: IconButton(
-                    tooltip: block.reason ?? labels[f.index],
-                    isSelected: blockActive(f),
-                    padding: EdgeInsets.zero,
-                    style: ButtonStyle(
-                        backgroundColor: WidgetStateProperty.resolveWith((s) =>
-                            s.contains(WidgetState.selected)
-                                ? scheme.secondaryContainer
-                                : null)),
-                    icon: Text(glyph,
-                        style: TextStyle(
-                            fontSize: 18,
-                            color: canBlock(f)
-                                ? scheme.onSurface
-                                : Theme.of(context).disabledColor)),
-                    onPressed: canBlock(f)
-                        ? () => widget.onCommand(f, _takeTarget())
-                        : null));
+            const taskStates = [
+              BlockFormat.unchecked,
+              BlockFormat.checked,
+              BlockFormat.toggle
+            ];
+            const quoteActions = [
+              BlockFormat.decreaseQuote,
+              BlockFormat.clearQuote
+            ];
+            Widget blockButton(BlockFormat f, String glyph, {bool split = false}) =>
+                SizedBox(
+                    width: slot,
+                    height: 40,
+                    child: IconButton(
+                        tooltip: block.reason ?? labels[f.index],
+                        isSelected: blockActive(f),
+                        padding: EdgeInsets.zero,
+                        style: ButtonStyle(
+                            shape: split
+                                ? const WidgetStatePropertyAll(
+                                    RoundedRectangleBorder())
+                                : null,
+                            backgroundColor: WidgetStateProperty.resolveWith(
+                                (s) => s.contains(WidgetState.selected)
+                                    ? scheme.secondaryContainer
+                                    : null)),
+                        icon: Text(glyph,
+                            style: TextStyle(
+                                fontSize: 18,
+                                color: canBlock(f)
+                                    ? scheme.onSurface
+                                    : Theme.of(context).disabledColor)),
+                        onPressed: canBlock(f)
+                            ? () => widget.onCommand(f, _takeTarget())
+                            : null));
+            Widget splitButton(BlockFormat f, String glyph, String tooltip,
+                    List<BlockFormat> actions) =>
+                Padding(
+                  padding: const EdgeInsets.only(left: groupGap),
+                  child: Material(
+                    color: Colors.transparent,
+                    shape: outline,
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(
+                        height: 34,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          blockButton(f, glyph, split: true),
+                          VerticalDivider(
+                              width: 1,
+                              thickness: 1,
+                              indent: 4,
+                              endIndent: 4,
+                              color: scheme.outlineVariant),
+                          menu(tooltip, const Center(child: arrow), arrowWidth,
+                              actions,
+                              height: 34),
+                        ])),
+                  ),
+                );
             return TextFieldTapRegion(
                 child: Listener(
                     onPointerDown: (_) => _pressed = session.target,
@@ -262,13 +309,31 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           if (showHeading)
-                            menu(
-                                '段落样式',
-                                block.heading == null
-                                    ? '▾'
-                                    : '${labels[block.heading!]} ▾',
-                                headingWidth,
-                                headings.toList()),
+                            Material(
+                              color: Colors.transparent,
+                              shape: outline,
+                              clipBehavior: Clip.antiAlias,
+                              child: menu(
+                                  '段落样式',
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                        left: 9, right: 5),
+                                    child: Row(children: [
+                                      Expanded(
+                                          child: Text(
+                                              block.heading == null
+                                                  ? ''
+                                                  : labels[block.heading!],
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: TextAlign.left)),
+                                      arrow,
+                                    ]),
+                                  ),
+                                  headingWidth,
+                                  headings.toList(),
+                                  height: 34),
+                            ),
                           for (final f in InlineFormat.values.take(visible))
                             SizedBox(
                                 width: slot,
@@ -313,15 +378,20 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                           if (full) ...[
                             blockButton(BlockFormat.bullet, '• ≡'),
                             blockButton(BlockFormat.ordered, '1.'),
-                            blockButton(BlockFormat.task, '☑'),
-                            menu('任务状态', '▾', slot, taskStates.toList()),
-                            blockButton(BlockFormat.quote, '❝'),
+                            splitButton(
+                                BlockFormat.task, '☑', '任务状态', taskStates),
+                            splitButton(
+                                BlockFormat.quote, '❝', '引用选项', quoteActions),
                           ] else
-                            menu('格式', '格式', slot, [
+                            menu('格式', const Center(child: Text('格式')), slot, [
                               ...InlineFormat.values.skip(visible),
                               if (!showHeading) ...headings,
-                              ...BlockFormat.values
-                                  .skip(BlockFormat.bullet.index),
+                              BlockFormat.bullet,
+                              BlockFormat.ordered,
+                              BlockFormat.task,
+                              ...taskStates,
+                              BlockFormat.quote,
+                              ...quoteActions,
                             ]),
                         ])));
           },

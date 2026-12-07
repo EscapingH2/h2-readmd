@@ -63,11 +63,38 @@ void main() {
     expect(engine.apply(all('plain\n- [X] A'), BlockFormat.toggle).text,
         'plain\n- [ ] A');
   });
-  test('One quote layer at a time, mixed lines keep existing depth', () {
-    expect(engine.apply(all('甲\n> 乙\n>> 丙'), BlockFormat.quote).text,
-        '> 甲\n> 乙\n>> 丙');
-    expect(engine.apply(all('> 甲\n>> 丙'), BlockFormat.quote).text, '甲\n> 丙');
-    expect(engine.apply(range('甲\n乙', 0, 2), BlockFormat.quote).text, '> 甲\n乙');
+  test('Quote commands change each selected line relative to its own depth',
+      () {
+    const text = '甲\r\n> 乙\r\n>> 丙\r\n丁';
+    final v = range(text, text.indexOf('丁'), 0);
+    final deeper = engine.apply(v, BlockFormat.quote);
+    expect(deeper.text, '> 甲\r\n> > 乙\r\n> >> 丙\r\n丁');
+    expect(deeper.selection.baseOffset,
+        greaterThan(deeper.selection.extentOffset));
+    expect(engine.blockStatus(deeper).quote, isTrue);
+    expect(engine.apply(deeper, BlockFormat.decreaseQuote), v);
+    expect(
+        engine.apply(v, BlockFormat.decreaseQuote).text, '甲\r\n乙\r\n> 丙\r\n丁');
+    final cleared = engine.apply(v, BlockFormat.clearQuote);
+    expect(cleared.text, '甲\r\n乙\r\n丙\r\n丁');
+    expect(engine.apply(cleared, BlockFormat.clearQuote), same(cleared));
+    expect(engine.apply(cleared, BlockFormat.decreaseQuote), same(cleared));
+  });
+  test(
+      'Quote commands preserve lists, selected blank lines and protected containers',
+      () {
+    final v = all('  > > - [X] item\n  > >   - child\n  > >   continued');
+    expect(engine.apply(v, BlockFormat.clearQuote).text,
+        '- [X] item\n  - child\n  continued');
+    expect(engine.apply(all('甲\n\n乙'), BlockFormat.quote).text, '> 甲\n> \n> 乙');
+    for (final cmd in [
+      BlockFormat.quote,
+      BlockFormat.decreaseQuote,
+      BlockFormat.clearQuote
+    ]) {
+      expect(() => engine.apply(range('> - item\n>   - child', 6), cmd),
+          throwsA(isA<FormatUnavailable>()));
+    }
   });
   test('Atomic refusal for protected ranges and unsafe ownership', () {
     for (final v in [

@@ -73,16 +73,20 @@ void main() {
     await t.pumpAndSettle();
     final heading = find.byTooltip('段落样式');
     final width = t.getSize(heading).width;
-    expect(find.text('标题1 ▾'), findsOneWidget);
+    final arrow = find.descendant(of: heading, matching: find.text('▾'));
+    final arrowPosition = t.getCenter(arrow);
+    expect(find.text('标题1'), findsOneWidget);
     c.selection = TextSelection(baseOffset:c.text.length,extentOffset:0);
     await t.pump();
-    expect(find.text('标题1 ▾'), findsNothing);
+    expect(find.text('标题1'), findsNothing);
+    expect(t.getCenter(arrow), arrowPosition);
     expect(t.getSize(heading).width,width);
     await t.tap(heading);
     await t.pumpAndSettle();
     await t.tapAt(t.getCenter(find.text('标题3')));
     await t.pumpAndSettle();
     expect(c.text,'### 甲\n### 乙');
+    expect(t.getCenter(arrow), arrowPosition);
     expect(c.selection.baseOffset,greaterThan(c.selection.extentOffset));
     expect(field.focusNode!.hasFocus,isTrue);
     await ctrl(t, LogicalKeyboardKey.keyZ);
@@ -94,6 +98,8 @@ void main() {
         selection: TextSelection(baseOffset:0,extentOffset:11));
     await t.pumpAndSettle();
     final task = find.widgetWithText(IconButton,'☑');
+    expect(find.text('正文'), findsOneWidget);
+    expect(t.getCenter(arrow), arrowPosition);
     expect(t.widget<IconButton>(task).isSelected,isFalse);
     await t.tap(find.byTooltip('任务状态'));
     await t.pumpAndSettle();
@@ -107,6 +113,56 @@ void main() {
     await t.pumpAndSettle();
     expect(t.widget<IconButton>(task).onPressed,isNull);
     expect(t.takeException(),isNull);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Quote split button and folded commands preserve the editor target', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '甲\n> 乙'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final c = field.controller!;
+    field.focusNode!.requestFocus();
+    c.selection = TextSelection(baseOffset: c.text.length, extentOffset: 0);
+    await t.pumpAndSettle();
+    final add = find.byTooltip('增加一级引用');
+    final button = find.widgetWithText(IconButton, '❝');
+    expect(t.widget<IconButton>(button).isSelected, isFalse);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(c.text, '> 甲\n> > 乙');
+    expect(t.widget<IconButton>(button).isSelected, isTrue);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(c.text, '> > 甲\n> > > 乙');
+    Future<void> quoteAction(String label) async {
+      await t.tap(find.byTooltip('引用选项'));
+      await t.pumpAndSettle();
+      await t.tapAt(t.getCenter(find.text(label)));
+      await t.pumpAndSettle();
+    }
+    await quoteAction('减少一级引用');
+    expect(c.text, '> 甲\n> > 乙');
+    await quoteAction('取消全部引用');
+    expect(c.text, '甲\n乙');
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.text, '> 甲\n> > 乙');
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(c.text, '甲\n乙');
+    await t.binding.setSurfaceSize(const Size(720, 650));
+    await t.pumpAndSettle();
+    for (final tip in ['任务列表', '任务状态', '增加一级引用', '引用选项']) {
+      expect(find.byTooltip(tip), findsNothing);
+    }
+    await t.tap(find.byTooltip('格式'));
+    await t.pumpAndSettle();
+    for (final label in ['任务列表', '设为未完成', '设为已完成', '切换完成状态',
+                         '增加一级引用', '减少一级引用', '取消全部引用']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await t.tapAt(t.getCenter(find.text('增加一级引用')));
+    await t.pumpAndSettle();
+    expect(c.text, '> 甲\n> 乙');
+    expect(t.takeException(), isNull);
   }, skip: !Platform.isWindows);
 
   testWidgets('Inline commands share state, preserve reverse selection and undo separately', (t) async {

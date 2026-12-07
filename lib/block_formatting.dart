@@ -14,7 +14,12 @@ enum BlockFormat implements FormatCommand {
   quote,
   unchecked,
   checked,
-  toggle;
+  toggle,
+  decreaseQuote,
+  clearQuote;
+
+  bool get changesQuote =>
+      this == quote || this == decreaseQuote || this == clearQuote;
 
   bool get heading => index <= h6.index;
 }
@@ -47,10 +52,7 @@ class _PrefixLine {
     while (true) {
       final q = _quote.matchAsPrefix(raw, pos);
       if (q == null) break;
-      if (depth == 0) {
-        quoteStart = raw.indexOf('>', pos);
-        quoteEnd = q.end;
-      }
+      if (depth == 0) quoteEnd = q.end;
       depth++;
       pos = q.end;
     }
@@ -158,7 +160,7 @@ class _PrefixLine {
       RegExp(r'^(?:`{3,}|~{3,}|(?:=+|-+)[ \t]*$|<|\[[^\]]+\]:|\$\$)');
   final String raw;
   final int start;
-  int depth = 0, quoteStart = 0, quoteEnd = 0;
+  int depth = 0, quoteEnd = 0;
   late final int containerEnd, markerStart, bulletEnd, body, level, headingEnd;
   int get indent => markerStart - containerEnd;
   BlockFormat? kind;
@@ -291,7 +293,7 @@ extension BlockFormatting on MarkdownFormatting {
     }
 
     for (final r in rows) {
-      if (r.blank && rows.length > 1) {
+      if (r.blank && rows.length > 1 && !cmd.changesQuote) {
         numbers.clear();
         continue;
       }
@@ -313,19 +315,20 @@ extension BlockFormatting on MarkdownFormatting {
             }
           }
         }
-      } else if (cmd == BlockFormat.quote) {
-        if ((state.quote || r.depth == 0) &&
-            r.parent != null &&
-            !targeted.contains(r.parent!.start)) {
+      } else if (cmd.changesQuote) {
+        final adding = cmd == BlockFormat.quote;
+        if (!adding && r.depth == 0) continue;
+        if (r.parent != null && !targeted.contains(r.parent!.start)) {
           throw const FormatUnavailable('请同时选择要更改引用层级的父列表项。');
         }
-        if (r.kind != null && (state.quote || r.depth == 0)) {
-          quotedOwners.add(r.start);
-        }
-        if (state.quote) {
-          edit(r, r.quoteStart, r.quoteEnd, '');
-        } else if (r.depth == 0) {
+        if (r.kind != null) quotedOwners.add(r.start);
+        // Remove only the quote container, leaving the inner content's own
+        // indentation intact. Adding and then removing a layer round-trips.
+        if (adding) {
           edit(r, 0, 0, '> ');
+        } else {
+          edit(r, 0,
+              cmd == BlockFormat.clearQuote ? r.containerEnd : r.quoteEnd, '');
         }
       } else {
         adjustIndent(r);

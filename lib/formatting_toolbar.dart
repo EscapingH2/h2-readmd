@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'markdown_formatting.dart';
 import 'editor_ui_theme.dart';
 import 'editor_controls.dart';
+import 'editor_menu.dart';
 
 typedef FormatTarget = ({int revision, TextEditingValue value});
 
@@ -123,7 +124,7 @@ class FormattingToolbar extends StatefulWidget {
 }
 
 class _FormattingToolbarState extends State<FormattingToolbar> {
-  FormatTarget? _pressed, _menu;
+  FormatTarget? _pressed;
   FormattingSession get session => widget.session;
   double get slot => widget.slot;
   FormatTarget _takeTarget() {
@@ -204,31 +205,25 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             bool canRun(FormatCommand f) =>
                 f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat);
 
-            PopupMenuItemBuilder<FormatCommand> itemsFor(
-                    List<FormatCommand> commands) =>
+            EditorMenuItemsBuilder itemsFor(List<FormatCommand> commands) =>
                 (context) {
-                  _menu = _takeTarget();
+                  final target = _takeTarget();
                   return [
                     for (final f in commands)
-                      editorChoice(
-                          f,
-                          EditorChoiceFace(
+                      EditorMenuItem(
+                          onPressed: canRun(f)
+                              ? () => widget.onCommand(f, target)
+                              : null,
+                          child: EditorChoiceFace(
                               f is InlineFormat
                                   ? tip(f)
                                   : labels[(f as BlockFormat).index],
                               selected: f is InlineFormat
                                   ? active(f)
                                   : blockActive(f as BlockFormat),
-                              enabled: canRun(f)),
-                          enabled: canRun(f))
+                              enabled: canRun(f)))
                   ];
                 };
-
-            void choose(FormatCommand f) {
-              final target = _menu;
-              _menu = null;
-              if (target != null) widget.onCommand(f, target);
-            }
 
             String menuTip(String tip, bool available) => available
                 ? tip
@@ -238,7 +233,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 List<FormatCommand> commands,
                 {double height = EditorUi.target}) {
               final available = commands.any(canRun);
-              return EditorMenu<FormatCommand>(
+              return EditorMenu(
                   width: width,
                   height: height,
                   tip: menuTip(tooltip, available),
@@ -250,8 +245,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                               ? scheme.onSurface
                               : Theme.of(context).disabledColor),
                       child: face),
-                  items: itemsFor(commands),
-                  onSelected: choose);
+                  items: itemsFor(commands));
             }
 
             final headings = BlockFormat.values.take(7);
@@ -281,7 +275,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                             child: EditorIcon(symbol)))));
             Widget splitButton(BlockFormat f, EditorSymbol symbol,
                     String tooltip, List<BlockFormat> actions) =>
-                EditorSplitButton<FormatCommand>(
+                EditorSplitButton(
                   actionKey: ValueKey(f),
                   symbol: symbol,
                   tip: menuTip(labels[f.index], canBlock(f)),
@@ -292,7 +286,6 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                   menuTip: menuTip(tooltip, actions.any(canRun)),
                   menuEnabled: actions.any(canRun),
                   items: itemsFor(actions),
-                  onSelected: choose,
                 );
             return TextFieldTapRegion(
                 child: Listener(

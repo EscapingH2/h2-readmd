@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart' as markdown_ui;
 import 'editor_ui_theme.dart';
 import 'theme_preference.dart';
 import 'editor_controls.dart';
+import 'editor_menu.dart';
 import 'startup_arguments.dart';
 import 'document_find.dart';
 import 'document_history.dart';
@@ -1008,47 +1009,26 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         ),
       );
 
-  Iterable<PopupMenuEntry<String>> _themeEntries() sync* {
-    yield const PopupMenuDivider();
-    for(final mode in ThemeMode.values) {
-      final label = switch(mode) {ThemeMode.system => '跟随系统', ThemeMode.light => '浅色', ThemeMode.dark => '深色'};
-      yield editorChoice('theme-${mode.name}', ValueListenableBuilder<ThemeMode>(
-        valueListenable: widget.preference,
-        builder: (context, current, _) => EditorChoiceFace(label, selected: current == mode),
-      ));
-    }
+  Widget _themeChoice(ThemeMode mode) {
+    final label = switch (mode) {
+      ThemeMode.system => '跟随系统', ThemeMode.light => '浅色', ThemeMode.dark => '深色',
+    };
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: widget.preference,
+      builder: (context, current, _) => EditorChoiceFace(label, selected: current == mode),
+    );
   }
 
-  Widget _toolbarMore({required bool collapsed, required bool includeSave, bool includeViews = false}) => PopupMenuButton<String>(
-    tooltip: '更多', icon: const EditorIcon(EditorSymbol.more),
-    style: EditorUi.button(context), padding: EdgeInsets.zero,
-    onSelected: (value) {
-      if (value == 'find') _openFind(false);
-      if (value == 'replace') _openFind(true);
-      if (value == 'new') _newFile();
-      if (value == 'open') _open();
-      if (value == 'save') _save();
-      if (value == 'saveAs') _save(saveAs: true);
-      for (final mode in ThemeMode.values) {
-        if (value == 'theme-${mode.name}') widget.onThemeSelected(mode);
-      }
-      if (value == 'both') _setView(ViewMode.both);
-      if (value == 'editor') _setView(ViewMode.editor);
-      if (value == 'preview') _setView(ViewMode.preview);
-      if (value == 'reset') _setView(ViewMode.both, resetSplit: true);
-    },
-    itemBuilder: (_) => [
-      if (collapsed) const PopupMenuItem(value: 'new', child: Text('新建')),
-      if (collapsed) const PopupMenuItem(value: 'open', child: Text('打开')),
-      if (includeSave) PopupMenuItem(value: 'save', enabled: !_busy, child: const Text('保存')),
-      PopupMenuItem(value: 'saveAs', enabled: !_busy, child: const Text('另存为')),
-      const PopupMenuItem(value: 'find', child: Text('查找  Ctrl+F')),
-      const PopupMenuItem(value: 'replace', child: Text('替换  Ctrl+H')),
-      if (includeViews) const PopupMenuItem(value: 'both', child: Text('分栏')),
-      if (includeViews) const PopupMenuItem(value: 'editor', child: Text('编辑')),
-      if (includeViews) const PopupMenuItem(value: 'preview', child: Text('预览')),
-      ..._themeEntries(),
-      const PopupMenuItem(value: 'reset', child: Text('恢复默认布局')),
+  Widget _toolbarMore() => EditorMenu(
+    tip: '更多', face: const EditorIcon(EditorSymbol.more), enabled: true, width: EditorUi.target,
+    items: (_) => [
+      EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), child: const Text('另存为')),
+      EditorMenuItem(onPressed: () => _openFind(false), child: const Text('查找  Ctrl+F')),
+      EditorMenuItem(onPressed: () => _openFind(true), child: const Text('替换  Ctrl+H')),
+      const Divider(height: 8),
+      for (final mode in ThemeMode.values)
+        EditorMenuItem(onPressed: () => widget.onThemeSelected(mode), child: _themeChoice(mode)),
+      EditorMenuItem(onPressed: () => _setView(ViewMode.both, resetSplit: true), child: const Text('恢复默认布局')),
     ],
   );
 
@@ -1075,7 +1055,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             action('打开', EditorSymbol.open, _open),
             action('保存', EditorSymbol.save, _busy ? null : () => _save()),
             SizedBox.square(dimension: slot,
-              child: _toolbarMore(collapsed: false, includeSave: false)),
+              child: _toolbarMore()),
           ]);
           // The native window enforces the desktop minimum. In smaller embedded
           // layouts, keep full-size controls and expose them by horizontal scrolling.
@@ -1242,7 +1222,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
               },
               itemBuilder: (context) => [
                 const PopupMenuItem(value: 'saveAs', child: Text('另存为')),
-                ..._themeEntries(),
+                const PopupMenuDivider(),
+                for (final mode in ThemeMode.values)
+                  editorChoice('theme-${mode.name}', _themeChoice(mode)),
                 PopupMenuItem(value: 'reset', child: Text('恢复默认布局')),
               ],
             ),

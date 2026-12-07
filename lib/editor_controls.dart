@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'editor_ui_theme.dart';
+import 'editor_menu.dart';
 
 enum EditorSymbol {
   columns('columns-2'),
@@ -69,7 +70,7 @@ class EditorAction extends StatelessWidget {
 }
 
 /// A single clipped surface with separate command and menu hit targets.
-class EditorSplitButton<T> extends StatefulWidget {
+class EditorSplitButton extends StatefulWidget {
   const EditorSplitButton({
     super.key,
     required this.actionKey,
@@ -80,7 +81,6 @@ class EditorSplitButton<T> extends StatefulWidget {
     required this.menuTip,
     required this.menuEnabled,
     required this.items,
-    required this.onSelected,
   });
 
   static const arrowWidth = 20.0;
@@ -89,27 +89,26 @@ class EditorSplitButton<T> extends StatefulWidget {
   final String tip, menuTip;
   final bool selected, menuEnabled;
   final VoidCallback? onPressed;
-  final PopupMenuItemBuilder<T> items;
-  final ValueChanged<T> onSelected;
+  final EditorMenuItemsBuilder items;
 
   @override
-  State<EditorSplitButton<T>> createState() => _EditorSplitButtonState<T>();
+  State<EditorSplitButton> createState() => _EditorSplitButtonState();
 }
 
-class _EditorSplitButtonState<T> extends State<EditorSplitButton<T>> {
-  bool hovered = false, focused = false;
+class _EditorSplitButtonState extends State<EditorSplitButton> {
+  final mainStates = WidgetStatesController();
+  final arrowStates = WidgetStatesController();
+
+  @override
+  void dispose() {
+    mainStates.dispose();
+    arrowStates.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final enabled = widget.onPressed != null || widget.menuEnabled;
-    final edge = !enabled
-        ? Colors.transparent
-        : focused
-            ? scheme.primary
-            : hovered
-                ? scheme.outline
-                : Colors.transparent;
     ButtonStyle segment({bool selected = false}) =>
         EditorUi.button(context, selected: selected).copyWith(
           minimumSize: const WidgetStatePropertyAll(Size.zero),
@@ -125,43 +124,70 @@ class _EditorSplitButtonState<T> extends State<EditorSplitButton<T>> {
                   child: child)
               : child!,
         );
-    return Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (value) => setState(() => focused = value),
-        child: MouseRegion(
-            onEnter: (_) => setState(() => hovered = true),
-            onExit: (_) => setState(() => hovered = false),
-            child: ClipRRect(
-                borderRadius: EditorUi.radius,
-                child: DecoratedBox(
-                    position: DecorationPosition.foreground,
-                    decoration: BoxDecoration(
-                        borderRadius: EditorUi.radius,
-                        border: Border.all(color: edge)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      SizedBox.square(
-                          dimension: EditorUi.target,
-                          child: Tooltip(
-                              message: widget.tip,
-                              child: Semantics(
-                                  key: widget.actionKey,
-                                  selected: widget.selected,
-                                  enabled: widget.onPressed != null,
-                                  child: TextButton(
-                                      style: segment(selected: widget.selected),
-                                      onPressed: widget.onPressed,
-                                      child: EditorIcon(widget.symbol))))),
-                      EditorMenu<T>(
-                          tip: widget.menuTip,
-                          face: const EditorIcon(EditorSymbol.down, size: 14),
-                          width: EditorSplitButton.arrowWidth,
-                          enabled: widget.menuEnabled,
-                          style: segment(),
-                          items: widget.items,
-                          onSelected: widget.onSelected),
-                    ])))));
+    return ClipRRect(
+        borderRadius: EditorUi.radius,
+        child: CustomPaint(
+            foregroundPainter: _SplitOutline(
+                mainStates, arrowStates, widget.selected, scheme.brightness),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox.square(
+                  dimension: EditorUi.target,
+                  child: Tooltip(
+                      message: widget.tip,
+                      child: Semantics(
+                          key: widget.actionKey,
+                          selected: widget.selected,
+                          enabled: widget.onPressed != null,
+                          child: TextButton(
+                              statesController: mainStates,
+                              style: segment(selected: widget.selected),
+                              onPressed: widget.onPressed,
+                              child: EditorIcon(widget.symbol))))),
+              EditorMenu(
+                  statesController: arrowStates,
+                  tip: widget.menuTip,
+                  face: const EditorIcon(EditorSymbol.down, size: 14),
+                  width: EditorSplitButton.arrowWidth,
+                  enabled: widget.menuEnabled,
+                  style: segment(),
+                  items: widget.items),
+            ])));
   }
+}
+
+/// Repaint the shared edge from the same live states as the two segment fills.
+class _SplitOutline extends CustomPainter {
+  _SplitOutline(this.main, this.arrow, this.selected, this.brightness)
+      : super(repaint: Listenable.merge([main, arrow]));
+  final WidgetStatesController main, arrow;
+  final bool selected;
+  final Brightness brightness;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mainEnabled = !main.value.contains(WidgetState.disabled);
+    final states = {
+      if (mainEnabled) ...main.value,
+      if (!arrow.value.contains(WidgetState.disabled)) ...arrow.value,
+    };
+    final color = EditorUi.buttonBackground(brightness, states,
+        selected: selected && mainEnabled);
+    if (color == Colors.transparent) return;
+    final bounds = EditorUi.radius.toRRect(Offset.zero & size).deflate(.5);
+    canvas.drawRRect(
+        bounds,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_SplitOutline old) =>
+      selected != old.selected ||
+      brightness != old.brightness ||
+      main != old.main ||
+      arrow != old.arrow;
 }
 
 class EditorDropdownFace extends StatelessWidget {
@@ -179,41 +205,6 @@ class EditorDropdownFace extends StatelessWidget {
                 style: const TextStyle(fontSize: 13))),
         const EditorIcon(EditorSymbol.down, size: 14)
       ]));
-}
-
-class EditorMenu<T> extends StatelessWidget {
-  const EditorMenu(
-      {super.key,
-      required this.tip,
-      required this.face,
-      required this.enabled,
-      required this.items,
-      required this.onSelected,
-      required this.width,
-      this.style,
-      this.height = EditorUi.target});
-  final String tip;
-  final Widget face;
-  final bool enabled;
-  final PopupMenuItemBuilder<T> items;
-  final ValueChanged<T> onSelected;
-  final double width, height;
-  final ButtonStyle? style;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-      width: width,
-      height: height,
-      child: PopupMenuButton<T>(
-          tooltip: tip,
-          enabled: enabled,
-          requestFocus: false,
-          position: PopupMenuPosition.under,
-          offset: const Offset(0, 3),
-          padding: EdgeInsets.zero,
-          style: style ?? EditorUi.button(context),
-          icon: face,
-          itemBuilder: items,
-          onSelected: onSelected));
 }
 
 PopupMenuItem<T> editorChoice<T>(T value, Widget face, {bool enabled = true}) =>

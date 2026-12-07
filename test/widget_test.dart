@@ -747,6 +747,71 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Desktop menus pass the original click to the next target', (t) async {
+    const storage = MethodChannel('h2readmd/storage');
+    final calls = <MethodCall>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(storage, (call) async {
+      calls.add(call);
+      return {'path': r'C:\docs\menu.md', 'version': 'saved'};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+    await startApp(t, const MarkdownApp(initialText: 'first line\nsecond', initialPath: r'C:\docs\menu.md', initialVersion: 'opened'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final c = field.controller!;
+    field.focusNode!.requestFocus();
+    c.selection = const TextSelection(baseOffset: 5, extentOffset: 0);
+    await t.pumpAndSettle();
+    final original = c.value;
+    Future<void> click(String tip) async {
+      await t.tap(find.byTooltip(tip));
+      await t.pumpAndSettle();
+    }
+    final taskItem = find.text('设为已完成');
+    await click('任务状态');
+    expect(taskItem, findsOneWidget);
+    await click('任务状态');
+    expect(taskItem, findsNothing);
+    await click('任务状态');
+    // The quote menu and bold command should already work during the crossfade.
+    await t.tap(find.byTooltip('引用选项'));
+    await t.pump();
+    expect(find.text('减少一级引用').hitTestable(), findsOneWidget);
+    expect(taskItem.hitTestable(), findsNothing);
+    await t.tap(find.byKey(const ValueKey(InlineFormat.bold)));
+    await t.pumpAndSettle();
+    expect(find.text('减少一级引用'), findsNothing);
+    expect(c.text, '**first** line\nsecond');
+    expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
+    expect(field.focusNode!.hasFocus, isTrue);
+    await click('段落样式');
+    await click('保存');
+    expect(calls.map((call) => call.method), ['save']);
+    expect(find.text('标题6'), findsNothing);
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.value, original);
+    await click('更多');
+    await click('预览');
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('另存为'), findsNothing);
+    await click('编辑');
+    await click('任务状态');
+    final render = t.state<EditableTextState>(find.byType(EditableText)).renderEditable;
+    final clickAt = render.localToGlobal(render.getLocalRectForCaret(const TextPosition(offset: 14)).center);
+    await t.tapAt(clickAt);
+    await t.pumpAndSettle();
+    expect(taskItem, findsNothing);
+    expect(c.selection.isCollapsed, isTrue);
+    expect(c.selection.extentOffset, 14);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await click('更多');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(find.text('另存为'), findsNothing);
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
   testWidgets('An open theme menu follows changes made in another window', (t) async {
     final preference = ThemePreference();
     addTearDown(preference.dispose);

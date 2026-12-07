@@ -27,6 +27,12 @@ void main() {
                       child: const Text('Aa'))))));
       final action = find.byType(IconButton);
       final style = t.widget<IconButton>(action).style!;
+      expect(style.splashFactory, NoSplash.splashFactory);
+      expect(style.animationDuration, Duration.zero);
+      expect(
+          style.backgroundColor!
+              .resolve({WidgetState.selected, WidgetState.pressed}),
+          isNot(style.backgroundColor!.resolve({WidgetState.selected})));
       expect(t.getSize(action).width, inInclusiveRange(32, 36));
       expect(style.backgroundColor!.resolve({WidgetState.selected}),
           isNot(style.backgroundColor!.resolve({})));

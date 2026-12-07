@@ -13,6 +13,7 @@ import 'package:gpt_markdown/custom_widgets/unordered_ordered_list.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:markdown_reader/main.dart';
 import 'package:markdown_reader/editor_controls.dart';
+import 'package:markdown_reader/theme_preference.dart';
 import 'package:markdown_reader/markdown_formatting.dart';
 import 'package:markdown_reader/find_preview.dart';
 import 'package:markdown_reader/document_find.dart';
@@ -107,7 +108,7 @@ void main() {
     expect(c.value,original);
     await t.binding.setSurfaceSize(const Size(1200,800));
     await t.pumpAndSettle();
-    await t.tap(find.text('预览'));
+    await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();
     expect(t.widget<IconButton>(code).onPressed,isNull);
     expect(t.widget<IconButton>(find.byKey(const ValueKey(BlockFormat.rule))).onPressed,isNull);
@@ -122,6 +123,7 @@ void main() {
     await t.pumpAndSettle();
     final heading = find.byTooltip('段落样式');
     final width = t.getSize(heading).width;
+    expect(width, 78);
     final arrow = find.descendant(of: heading, matching: find.byWidgetPredicate((w)=>w is EditorIcon && w.symbol == EditorSymbol.down));
     final arrowPosition = t.getCenter(arrow);
     expect(find.text('标题1'), findsOneWidget);
@@ -158,7 +160,7 @@ void main() {
     expect(t.widget<IconButton>(task).isSelected,isTrue);
     await ctrl(t, LogicalKeyboardKey.keyZ);
     expect(c.text,'- [X] 甲\n- 乙');
-    await t.tap(find.text('预览'));
+    await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();
     expect(t.widget<IconButton>(task).onPressed,isNull);
     expect(t.takeException(),isNull);
@@ -279,7 +281,7 @@ void main() {
     expect(c.text, '新正文');
     await t.binding.setSurfaceSize(const Size(1200, 800));
     await t.pumpAndSettle();
-    await t.tap(find.text('预览'));
+    await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();
     expect(t.widget<IconButton>(find.byKey(const ValueKey(InlineFormat.bold))).onPressed, isNull);
     await ctrl(t, LogicalKeyboardKey.keyI);
@@ -297,7 +299,7 @@ void main() {
       final editor = tester.widget<TextField>(find.byType(TextField)).controller!;
       for (final mode in ['分栏', '预览']) {
         if (mode == '预览') {
-          await tester.tap(find.text(mode));
+          await tester.tap(find.byTooltip(mode));
           await tester.pumpAndSettle();
         }
         expect(tester.takeException(), isNull);
@@ -561,7 +563,7 @@ void main() {
       await startApp(tester, const MarkdownApp(initialText: 'old old old'));
       final doc = tester.widget<TextField>(find.byType(TextField)).controller!;
       if (mode != '分栏') {
-        await tester.tap(find.text(mode));
+        await tester.tap(find.byTooltip(mode));
         await tester.pump();
       }
       Future<void> ctrl(LogicalKeyboardKey key) async {
@@ -701,14 +703,14 @@ void main() {
     expect(find.text('2/2'), findsOneWidget);
     expect(preview.offset, greaterThan(1000));
     expect(previewText('海岸').hitTestable(), findsWidgets);
-    await tester.tap(find.text('预览'));
+    await tester.tap(find.byTooltip('预览'));
     await tester.pumpAndSettle();
     expect(find.text('2/2'), findsOneWidget);
-    await tester.tap(find.text('编辑'));
+    await tester.tap(find.byTooltip('编辑'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('下一个'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('分栏'));
+    await tester.tap(find.byTooltip('分栏'));
     await tester.pumpAndSettle();
     expect(find.text('1/2'), findsOneWidget);
     expect(preview.offset, 0);
@@ -745,17 +747,38 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('An open theme menu follows changes made in another window', (t) async {
+    final preference = ThemePreference();
+    addTearDown(preference.dispose);
+    await startApp(t, MarkdownApp(preference: preference));
+    await t.tap(find.byTooltip('更多'));
+    await t.pumpAndSettle();
+    for (final mode in [ThemeMode.dark, ThemeMode.light, ThemeMode.system]) {
+      preference.value = mode;
+      await t.pumpAndSettle();
+      final choice = t.widgetList<EditorChoiceFace>(find.byType(EditorChoiceFace))
+          .singleWhere((face) => face.selected);
+      expect(choice.label, {ThemeMode.dark: '深色', ThemeMode.light: '浅色', ThemeMode.system: '跟随系统'}[mode]);
+      final label = find.text(choice.label);
+      expect(t.widget<Text>(label).style!.color, Theme.of(t.element(label)).colorScheme.onSurface);
+    }
+    await t.pumpWidget(const SizedBox.shrink());
+  }, skip: !Platform.isWindows);
+
   testWidgets('Windows toolbar keeps file actions visible at every width',
       (tester) async {
     await startApp(tester, const MarkdownApp());
-    for (final width in [180.0, 240.0, 300.0, 400.0, 800.0, 1920.0]) {
+    for (final width in [180.0, 240.0, 300.0, 320.0, 360.0, 400.0, 640.0, 800.0, 1920.0]) {
       await tester.binding.setSurfaceSize(Size(width, 800));
       await tester.pumpAndSettle();
       Rect? previous;
-      for (final tip in ['新建', '打开', '保存', '更多']) {
+      for (final tip in [if (width >= 320) ...['分栏', '编辑', '预览'],
+          if (width >= 320 && width <= 640) '格式', '新建', '打开', '保存', '更多']) {
         final finder = find.byTooltip(tip);
         expect(finder, findsOneWidget);
         final rect = tester.getRect(finder);
+        expect(rect.width, greaterThanOrEqualTo(32));
+        expect(rect.height, greaterThanOrEqualTo(32));
         expect(rect.left, greaterThanOrEqualTo(0));
         expect(rect.right, lessThanOrEqualTo(width));
         if (previous != null) expect(rect.left, greaterThanOrEqualTo(previous.right));
@@ -987,7 +1010,7 @@ void main() {
     final position = preview.position;
     preview.jumpTo(400);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('编辑'));
+    await tester.tap(find.byTooltip('编辑'));
     await tester.pumpAndSettle();
     final hidden = tester.widget(sliver);
     final controller = tester.widget<TextField>(find.byType(TextField)).controller!;
@@ -997,7 +1020,7 @@ void main() {
       expect(tester.widget(sliver), same(hidden));
       expect(tester.widget<SliverGptMarkdown>(sliver).data, text);
     }
-    await tester.tap(find.text('预览'));
+    await tester.tap(find.byTooltip('预览'));
     await tester.pump();
     expect(tester.widget<SliverGptMarkdown>(sliver).data, controller.text);
     await tester.pumpAndSettle();
@@ -1009,7 +1032,7 @@ void main() {
   testWidgets('Hidden preview search tracks source edits and reveals the latest hit', (tester) async {
     await startApp(tester, const MarkdownApp(initialText: '目标'));
     final doc = tester.widget<TextField>(find.byType(TextField)).controller!;
-    await tester.tap(find.text('编辑'));
+    await tester.tap(find.byTooltip('编辑'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
@@ -1026,7 +1049,7 @@ void main() {
         find.byType(CustomPaint, skipOffstage: false)).map((w) => w.foregroundPainter)
         .whereType<PreviewFindPainter>();
     expect(painters(), isEmpty);
-    await tester.tap(find.text('分栏'));
+    await tester.tap(find.byTooltip('分栏'));
     await tester.pumpAndSettle();
     expect(find.text('2/2'), findsOneWidget);
     final painter = painters().single;
@@ -1052,7 +1075,7 @@ void main() {
     previewController.jumpTo(600);
     await tester.pumpAndSettle();
     for (final mode in ['编辑', '分栏', '预览', '分栏', '编辑', '分栏', '预览', '编辑']) {
-      await tester.tap(find.text(mode));
+      await tester.tap(find.byTooltip(mode));
       await tester.pumpAndSettle();
       expect(editorController.position, same(editorPosition));
       expect(previewController.position, same(previewPosition));
@@ -1070,7 +1093,7 @@ void main() {
     final source = List.generate(160, (i) => '第 $i 行：长文档换行测试 ' * 5).join('\n');
     await startApp(tester, MarkdownApp(initialText: source));
     for (final mode in ['分栏', '编辑']) {
-      await tester.tap(find.text(mode));
+      await tester.tap(find.byTooltip(mode));
       await tester.pumpAndSettle();
       for (final size in [const Size(1200, 800), const Size(900, 500)]) {
         await tester.binding.setSurfaceSize(size);

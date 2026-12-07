@@ -3,6 +3,13 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'editor_ui_theme.dart';
 
 enum EditorSymbol {
+  columns('columns-2'),
+  edit('pencil'),
+  preview('eye'),
+  newFile('file-plus'),
+  open('folder-open'),
+  save('save'),
+  more('ellipsis-vertical'),
   bold('bold'),
   italic('italic'),
   strike('strikethrough'),
@@ -10,7 +17,7 @@ enum EditorSymbol {
   bullet('list'),
   ordered('list-ordered'),
   task('list-checks'),
-  quote('quote'),
+  quote('text-quote'),
   block('braces'),
   rule('minus'),
   up('chevron-up'),
@@ -66,20 +73,8 @@ class EditorSplitButton extends StatelessWidget {
       {super.key, required this.action, required this.menu});
   final Widget action, menu;
   @override
-  Widget build(BuildContext context) => Material(
-      color: Colors.transparent,
-      shape: EditorUi.outline(context),
-      clipBehavior: Clip.antiAlias,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        action,
-        VerticalDivider(
-            width: 1,
-            thickness: 1,
-            indent: 7,
-            endIndent: 7,
-            color: Theme.of(context).colorScheme.outlineVariant),
-        menu
-      ]));
+  Widget build(BuildContext context) =>
+      Row(mainAxisSize: MainAxisSize.min, children: [action, menu]);
 }
 
 class EditorDropdownFace extends StatelessWidget {
@@ -132,37 +127,46 @@ class EditorMenu<T> extends StatelessWidget {
           onSelected: onSelected));
 }
 
-PopupMenuItem<T> editorChoice<T>(BuildContext context, T value, String label,
-    {required bool selected, bool enabled = true}) {
-  final scheme = Theme.of(context).colorScheme;
-  final color = enabled ? scheme.onSurface : Theme.of(context).disabledColor;
-  return PopupMenuItem<T>(
+PopupMenuItem<T> editorChoice<T>(T value, Widget face, {bool enabled = true}) =>
+    PopupMenuItem<T>(
       value: value,
       enabled: enabled,
       height: EditorUi.menuItem,
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Semantics(
-          selected: selected,
-          child: Container(
-              height: EditorUi.target,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                  borderRadius: EditorUi.radius,
-                  color: selected
-                      ? scheme.secondaryContainer
-                      : Colors.transparent),
-              child: Row(children: [
-                SizedBox(
-                    width: 18,
-                    child: selected
-                        ? IconTheme(
-                            data: IconThemeData(color: color),
-                            child:
-                                const EditorIcon(EditorSymbol.check, size: 16))
-                        : null),
-                const SizedBox(width: 6),
-                Flexible(
-                    child: Text(label,
-                        style: TextStyle(color: color, fontSize: 13)))
-              ]))));
+      child: face,
+    );
+
+class EditorChoiceFace extends StatelessWidget {
+  const EditorChoiceFace(this.label,
+      {super.key, required this.selected, this.enabled = true});
+  final String label;
+  final bool selected, enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = enabled ? scheme.onSurface : Theme.of(context).disabledColor;
+    return Semantics(
+        selected: selected,
+        child: Container(
+            height: EditorUi.target,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+                borderRadius: EditorUi.radius,
+                color:
+                    selected ? scheme.secondaryContainer : Colors.transparent),
+            child: Row(children: [
+              SizedBox(
+                  width: 18,
+                  child: selected
+                      ? IconTheme(
+                          data: IconThemeData(color: color),
+                          child: const EditorIcon(EditorSymbol.check, size: 16))
+                      : null),
+              const SizedBox(width: 6),
+              Flexible(
+                  child:
+                      Text(label, style: TextStyle(color: color, fontSize: 13)))
+            ])));
+  }
 }

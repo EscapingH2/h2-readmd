@@ -166,6 +166,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  theme_channel_ = std::make_unique<ThemeChannel>(flutter_controller_->engine()->messenger());
   storage_channel_ = std::make_unique<StorageChannel>(flutter_controller_->engine()->messenger(), GetHandle());
   input_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "h2readmd/desktop_input",
@@ -226,6 +227,7 @@ void FlutterWindow::OnDestroy() {
   if (flutter_controller_) {
     RemoveWindowSubclass(flutter_controller_->view()->GetNativeWindow(), InputSubclass, 1);
     input_states.erase(flutter_controller_->view()->GetNativeWindow());
+    theme_channel_.reset();
     storage_channel_.reset();
     input_channel_.reset();
     flutter_controller_ = nullptr;
@@ -243,6 +245,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     TraceClose("native SC_CLOSE received");
   }
   if (message == WM_CLOSE) TraceClose("native WM_CLOSE received");
+  if (theme_channel_ && theme_channel_->HandleMessage(message)) return 0;
   if (message == StorageChannel::kCompleted && storage_channel_) {
     storage_channel_->Complete();
     return 0;

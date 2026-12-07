@@ -15,6 +15,8 @@ abstract final class EditorUi {
             ? Theme.of(c).disabledColor
             : s.onSurface);
     return ButtonStyle(
+        splashFactory: NoSplash.splashFactory,
+        animationDuration: Duration.zero,
         minimumSize: const WidgetStatePropertyAll(Size.square(32)),
         maximumSize: const WidgetStatePropertyAll(Size(double.infinity, 36)),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -28,14 +30,16 @@ abstract final class EditorUi {
             color: s0.contains(WidgetState.focused)
                 ? s.primary
                 : Colors.transparent)),
-        backgroundColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected)
-                ? s.secondaryContainer
-                : Colors.transparent),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          final base = states.contains(WidgetState.selected)
+              ? s.secondaryContainer
+              : Colors.transparent;
+          return states.contains(WidgetState.pressed)
+              ? Color.alphaBlend(s.onSurface.withValues(alpha: .14), base)
+              : base;
+        }),
         overlayColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.pressed)) {
-            return s.onSurface.withValues(alpha: .14);
-          }
+          if (states.contains(WidgetState.pressed)) return Colors.transparent;
           if (states.contains(WidgetState.hovered)) {
             return s.onSurface.withValues(alpha: .07);
           }

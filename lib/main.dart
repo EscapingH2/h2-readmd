@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:material_ui/material_ui.dart' as markdown_ui;
 
 import 'editor_ui_theme.dart';
+import 'theme_preference.dart';
 import 'editor_controls.dart';
 import 'startup_arguments.dart';
 import 'document_find.dart';
@@ -110,7 +111,15 @@ Future<void> main(List<String> arguments) async {
       }
     }
   }
+  final theme = ThemePreference(Platform.isWindows
+      ? const MethodChannel('h2readmd/theme') : null);
+  try {
+    await theme.load();
+  } on PlatformException catch (error) {
+    debugPrint('读取主题设置失败：$error');
+  }
   runApp(MarkdownApp(
+    preference: theme,
     initialPath: initialPath,
     initialText: initialText,
     initialVersion: initialVersion,
@@ -119,7 +128,8 @@ Future<void> main(List<String> arguments) async {
 }
 
 class MarkdownApp extends StatefulWidget {
-  const MarkdownApp({super.key, this.initialPath, this.initialVersion, this.initialText = '', this.startupError});
+  const MarkdownApp({super.key, this.preference, this.initialPath, this.initialVersion, this.initialText = '', this.startupError});
+  final ThemePreference? preference;
   final String? initialVersion;
   final String? initialPath;
   final String initialText;
@@ -130,10 +140,31 @@ class MarkdownApp extends StatefulWidget {
 }
 
 class _MarkdownAppState extends State<MarkdownApp> {
-  ThemeMode mode = ThemeMode.system;
+  late final preference = widget.preference ?? ThemePreference();
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+
+  Future<void> _selectTheme(ThemeMode mode) async {
+    try {
+      await preference.select(mode);
+    } on PlatformException catch (error) {
+      final message = error.code == 'notify'
+          ? '主题已保存，其他窗口可能需要重新打开才能同步。'
+          : '无法保存主题设置。';
+      messenger.currentState?.showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  void dispose() {
+    if (widget.preference == null) preference.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+      valueListenable: preference,
+      builder: (context, mode, _) => MaterialApp(
+        scaffoldMessengerKey: messenger,
         title: 'H2 Readmd',
         debugShowCheckedModeBanner: false,
         themeMode: mode,
@@ -153,17 +184,17 @@ class _MarkdownAppState extends State<MarkdownApp> {
           initialVersion: widget.initialVersion,
           initialText: widget.initialText,
           startupError: widget.startupError,
-          themeMode: mode, onThemeSelected: (value) => setState(() => mode = value),
+          preference: preference, onThemeSelected: _selectTheme,
         )),
-      );
+      ));
 }
 
 enum ViewMode { both, editor, preview }
 
 class EditorPage extends StatefulWidget {
-  const EditorPage({super.key, required this.themeMode,required this.onThemeSelected, this.initialPath, this.initialVersion, this.initialText = '', this.startupError});
+  const EditorPage({super.key, required this.preference, required this.onThemeSelected, this.initialPath, this.initialVersion, this.initialText = '', this.startupError});
   final String? initialVersion;
-  final ThemeMode themeMode;
+  final ThemePreference preference;
   final ValueChanged<ThemeMode> onThemeSelected;
   final String? initialPath;
   final String initialText;
@@ -968,45 +999,29 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         ))),
       );
 
-  Widget _viewControl({bool compact = false}) {
-    final scheme = Theme.of(context).colorScheme;
-    return SegmentedButton<ViewMode>(
-      showSelectedIcon: false,
-      segments: [
-        ButtonSegment(value: ViewMode.both, label: compact ? null : const Text('分栏'),
-          icon: compact ? const Icon(Icons.vertical_split_outlined, size: 18) : null, tooltip: '分栏'),
-        ButtonSegment(value: ViewMode.editor, label: compact ? null : const Text('编辑'),
-          icon: compact ? const Icon(Icons.edit_outlined, size: 18) : null, tooltip: '编辑'),
-        ButtonSegment(value: ViewMode.preview, label: compact ? null : const Text('预览'),
-          icon: compact ? const Icon(Icons.article_outlined, size: 18) : null, tooltip: '预览'),
-      ],
-      selected: {_view},
-      onSelectionChanged: (value) => _setView(value.first),
-      style: ButtonStyle(
-        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
-        foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
-        backgroundColor: WidgetStateProperty.resolveWith((states) =>
-          states.contains(WidgetState.selected) ? scheme.secondaryContainer : Colors.transparent),
-        side: WidgetStatePropertyAll(BorderSide(color: scheme.outlineVariant)),
-        shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(7)))),
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-    );
-  }
+  Widget _viewControl(ViewMode mode, String tip, EditorSymbol icon) =>
+      SizedBox.square(
+        dimension: EditorUi.target,
+        child: EditorAction(
+          tip: tip, selected: _view == mode, onPressed: () => _setView(mode),
+          child: EditorIcon(icon),
+        ),
+      );
 
   Iterable<PopupMenuEntry<String>> _themeEntries() sync* {
     yield const PopupMenuDivider();
     for(final mode in ThemeMode.values) {
       final label = switch(mode) {ThemeMode.system => '跟随系统', ThemeMode.light => '浅色', ThemeMode.dark => '深色'};
-      yield editorChoice(context, 'theme-${mode.name}',label,selected:mode == widget.themeMode);
+      yield editorChoice('theme-${mode.name}', ValueListenableBuilder<ThemeMode>(
+        valueListenable: widget.preference,
+        builder: (context, current, _) => EditorChoiceFace(label, selected: current == mode),
+      ));
     }
   }
 
   Widget _toolbarMore({required bool collapsed, required bool includeSave, bool includeViews = false}) => PopupMenuButton<String>(
-    tooltip: '更多', iconSize: 21,
+    tooltip: '更多', icon: const EditorIcon(EditorSymbol.more),
+    style: EditorUi.button(context), padding: EdgeInsets.zero,
     onSelected: (value) {
       if (value == 'find') _openFind(false);
       if (value == 'replace') _openFind(true);
@@ -1046,42 +1061,29 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant))),
         child: LayoutBuilder(builder: (context, constraints) {
           final width = constraints.maxWidth;
-          // Reserve at least one format slot alongside all file actions.
-          final compact = width < 432;
-          final menuViews = width < 322;
-          final actionSize = compact ? 36.0 : 40.0;
-          Widget action(String tip, IconData icon, VoidCallback? callback) => SizedBox(
-            width: actionSize, height: 40,
-            child: IconButton(
-              tooltip: tip, iconSize: 21, padding: EdgeInsets.zero,
-              onPressed: callback, icon: Icon(icon),
-            ),
-          );
+          const slot = EditorUi.target;
+          Widget action(String tip, EditorSymbol icon, VoidCallback? callback) =>
+              SizedBox.square(dimension: slot, child: EditorAction(
+                tip: tip, onPressed: callback, child: EditorIcon(icon),
+              ));
           final controls = Row(children: [
-            SizedBox(width: menuViews ? 36 : (compact ? 126 : 216), child: menuViews
-              ? PopupMenuButton<ViewMode>(
-                  tooltip: '视图', padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.view_week_outlined, size: 21),
-                  onSelected: (value) => _setView(value),
-                  itemBuilder: (_) => ViewMode.values.map((mode) => CheckedPopupMenuItem(
-                    value: mode, checked: mode == _view,
-                    child: Text(['分栏', '编辑', '预览'][mode.index]))).toList(),
-                )
-              : _viewControl(compact: compact)),
-            Expanded(child: FormattingToolbar(session: _formatting, onCommand: _format, slot: actionSize)),
-            action('新建', Icons.note_add_outlined, _newFile),
-            action('打开', Icons.folder_open_outlined, _open),
-            action('保存', Icons.save_outlined, _busy ? null : () => _save()),
-            SizedBox(width: actionSize, height: 40,
+            _viewControl(ViewMode.both, '分栏', EditorSymbol.columns),
+            _viewControl(ViewMode.editor, '编辑', EditorSymbol.edit),
+            _viewControl(ViewMode.preview, '预览', EditorSymbol.preview),
+            Expanded(child: FormattingToolbar(session: _formatting, onCommand: _format, slot: slot)),
+            action('新建', EditorSymbol.newFile, _newFile),
+            action('打开', EditorSymbol.open, _open),
+            action('保存', EditorSymbol.save, _busy ? null : () => _save()),
+            SizedBox.square(dimension: slot,
               child: _toolbarMore(collapsed: false, includeSave: false)),
           ]);
           // The native window enforces the desktop minimum. In smaller embedded
           // layouts, keep full-size controls and expose them by horizontal scrolling.
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: width < 232
+            child: width < slot * 8 + 16
                 ? SingleChildScrollView(scrollDirection: Axis.horizontal, reverse: true,
-                    child: SizedBox(width: 216, height: 40, child: controls))
+                    child: SizedBox(width: slot * 8, height: EditorUi.target, child: controls))
                 : controls,
           );
         }),

@@ -134,14 +134,18 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        const headingWidth = 86.0;
+        const headingWidth = 78.0;
         const arrowWidth = 32.0;
         const groupGap = 6.0;
-        final groupWidth = slot + 1 + arrowWidth + groupGap;
-        final full = box.maxWidth >= headingWidth + slot * 8 + groupWidth * 2;
-        final showHeading = full || box.maxWidth >= headingWidth + slot * 3;
+        final groupWidth = slot + arrowWidth;
+        final full = box.maxWidth >=
+            headingWidth + slot * 8 + groupWidth * 2 + groupGap * 2;
+        final showHeading =
+            full || box.maxWidth >= headingWidth + groupGap + slot * 3;
         final count =
-            ((box.maxWidth - (showHeading ? headingWidth : 0)) / slot).floor();
+            ((box.maxWidth - (showHeading ? headingWidth + groupGap : 0)) /
+                    slot)
+                .floor();
         final visible = full || count >= 5
             ? 4
             : count >= 3
@@ -222,17 +226,20 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                     return [
                       for (final f in commands)
                         editorChoice(
-                            context,
                             f,
-                            f is InlineFormat
-                                ? tip(f)
-                                : labels[(f as BlockFormat).index],
-                            selected: f is InlineFormat
-                                ? active(f)
-                                : blockActive(f as BlockFormat),
+                            EditorChoiceFace(
+                                f is InlineFormat
+                                    ? tip(f)
+                                    : labels[(f as BlockFormat).index],
+                                selected: f is InlineFormat
+                                    ? active(f)
+                                    : blockActive(f as BlockFormat),
+                                enabled: f is InlineFormat
+                                    ? enabled(f)
+                                    : canBlock(f as BlockFormat)),
                             enabled: f is InlineFormat
                                 ? enabled(f)
-                                : canBlock(f as BlockFormat))
+                                : canBlock(f as BlockFormat)),
                     ];
                   },
                   onSelected: (f) {
@@ -269,14 +276,11 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                             child: EditorIcon(symbol)))));
             Widget splitButton(BlockFormat f, EditorSymbol symbol,
                     String tooltip, List<BlockFormat> actions) =>
-                Padding(
-                    padding: const EdgeInsets.only(left: groupGap),
-                    child: SizedBox(
-                        height: EditorUi.target,
-                        child: EditorSplitButton(
-                            action: blockButton(f, symbol),
-                            menu: menu(tooltip, arrow, arrowWidth, actions,
-                                height: EditorUi.target))));
+                SizedBox(
+                    height: EditorUi.target,
+                    child: EditorSplitButton(
+                        action: blockButton(f, symbol),
+                        menu: menu(tooltip, arrow, arrowWidth, actions)));
             return TextFieldTapRegion(
                 child: Listener(
                     onPointerDown: (_) => _pressed = session.target,
@@ -287,20 +291,6 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (showHeading)
-                            Material(
-                              color: Colors.transparent,
-                              shape: outline,
-                              clipBehavior: Clip.antiAlias,
-                              child: menu(
-                                  '段落样式',
-                                  EditorDropdownFace(block.heading == null
-                                      ? ''
-                                      : labels[block.heading!]),
-                                  headingWidth,
-                                  headings.toList(),
-                                  height: 34),
-                            ),
                           for (final f in InlineFormat.values.take(visible))
                             SizedBox(
                                 width: slot,
@@ -325,6 +315,22 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                                               InlineFormat.code =>
                                                 EditorSymbol.code,
                                             }))))),
+                          if (showHeading) ...[
+                            const SizedBox(width: groupGap),
+                            Material(
+                              color: scheme.surface,
+                              shape: outline,
+                              clipBehavior: Clip.antiAlias,
+                              child: menu(
+                                  '段落样式',
+                                  EditorDropdownFace(block.heading == null
+                                      ? ''
+                                      : labels[block.heading!]),
+                                  headingWidth,
+                                  headings.toList(),
+                                  height: EditorUi.target),
+                            ),
+                          ],
                           if (full) ...[
                             blockButton(
                                 BlockFormat.bullet, EditorSymbol.bullet),
@@ -334,6 +340,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                                 '任务状态', taskStates),
                             splitButton(BlockFormat.quote, EditorSymbol.quote,
                                 '引用选项', quoteActions),
+                            const SizedBox(width: groupGap),
                             blockButton(
                                 BlockFormat.codeBlock, EditorSymbol.block),
                             blockButton(BlockFormat.rule, EditorSymbol.rule),

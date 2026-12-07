@@ -61,7 +61,7 @@ void SavePlacement(HWND hwnd) {
 // The Flutter layout uses client pixels; the Win32 limit includes the frame.
 LONG MinimumTrackWidth(HWND hwnd, HMONITOR monitor) {
   const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  RECT bounds{0, 0, MulDiv(640, dpi, 96), 0};
+  RECT bounds{0, 0, MulDiv(320, dpi, 96), 0};
   AdjustWindowRectExForDpi(&bounds, static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE)),
                            FALSE, static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE)), dpi);
   return bounds.right - bounds.left;

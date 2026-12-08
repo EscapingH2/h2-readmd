@@ -20,9 +20,12 @@ import 'document_history.dart';
 import 'find_preview.dart';
 import 'task_list.dart';
 import 'preview_ordered_item.dart';
+import 'preview_inline_code.dart';
 import 'document_link.dart';
 import 'formatting_toolbar.dart';
 import 'markdown_formatting.dart';
+
+const _previewInset = 20.0;
 
 // Use installed Windows fonts; do not redistribute Segoe UI font files.
 const _readingFont = 'H2Readmd Segoe UI';
@@ -949,12 +952,13 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                 // Match the Windows editor's zero top inset. This changes
                 // scrollable content spacing, not the viewport or block gaps.
                 padding: Platform.isWindows
-                    ? const EdgeInsets.fromLTRB(20, 0, 20, 20)
+                    ? const EdgeInsets.fromLTRB(_previewInset, 0, _previewInset, 20)
                     : const EdgeInsets.all(20),
                 sliver: SliverGptMarkdown(
                   _controller.text,
                   useDollarSignsForLatex: true,
-                  config: GptMarkdownConfig(
+                  config: PreviewMarkdownConfig(
+                    availableWidth: Platform.isWindows ? (_previewLayoutWidth ?? double.infinity) - 2 * _previewInset : null,
                     style: Platform.isWindows
                         ? _windowsBodyStyle.copyWith(
                             color: Theme.of(context).colorScheme.onSurface,
@@ -988,7 +992,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                               borderWidth: 0,
                               borderColor: Colors.transparent,
                               borderRadius: const Radius.circular(4),
-                              // The renderer expands the painted rect, not the layout.
+                              // Horizontal insets are part of the measured code span.
                               padding: const EdgeInsets.symmetric(vertical: 1),
                             ),
                             table: TableStyle(

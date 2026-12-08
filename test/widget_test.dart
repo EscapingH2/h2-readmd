@@ -69,11 +69,28 @@ void main() {
   }
 
 
+
+  Finder codeParagraph() => find.byWidgetPredicate((w) =>
+      w is RichText && collectInlineCodeRuns(w.text).isNotEmpty);
+
+  Rect glyphBounds(RenderParagraph p, int from, int to) =>
+      p.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to))
+          .map((b) => b.toRect().shift(p.localToGlobal(Offset.zero)))
+          .reduce((a, b) => a.expandToInclude(b));
+
+  Rect edgeGlyph(WidgetTester t, String text) {
+    final matches = find.descendant(of: codeParagraph(), matching: find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains(text)));
+    final p = t.renderObject<RenderParagraph>(matches.first);
+    final i = p.text.toPlainText().indexOf(text);
+    return glyphBounds(p, i, i + text.length);
+  }
+
   testWidgets('Ordered body columns align at each nesting level and inline chip ranges match glyphs', (t) async {
     const source = '甲`code42`。`123`、中文\n\n8. eight\n9. nine\n10. ten\n    1. inner one\n    10. inner ten\n100. hundred';
     await startApp(t, const MarkdownApp(initialText: source));
     RenderParagraph paragraph(String label) => t.renderObject<RenderParagraph>(
-      find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith(label)).first);
+      find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText(includePlaceholders: false).startsWith(label)).first);
     double x(String label) {
       final p = paragraph(label);
       return p.localToGlobal(p.getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 1)).first.toRect().topLeft).dx;
@@ -83,12 +100,17 @@ void main() {
     }
     expect(x('inner one'), greaterThan(x('eight')));
     expect(x('inner one'), closeTo(x('inner ten'), .1));
-    final para = paragraph('甲code42。');
-    expect(para.text.toPlainText(), '甲code42。123、中文');
+    final para = t.renderObject<RenderParagraph>(codeParagraph());
     final runs = collectInlineCodeRuns(para.text);
-    expect(runs.map((r) => (r.start,r.end)), [(1,7),(8,11)]);
-    for (final run in runs) {
-      expect(run.style.padding!.horizontal, 0);
+    expect(runs.length, 2);
+    for (final (i, first, last) in [(0, 'c', '2'), (1, '1', '3')]) {
+      final run = runs[i];
+      final chip = glyphBounds(para, run.start, run.end);
+      expect(edgeGlyph(t, first).left - chip.left, closeTo(4, .05));
+      expect(chip.right - edgeGlyph(t, last).right, closeTo(4, .05));
+      expect(chip.left, closeTo(glyphBounds(para, run.start - 1, run.start).right, .05));
+      expect(chip.right, closeTo(glyphBounds(para, run.end, run.end + 1).left, .05));
+      expect(run.style.padding!.horizontal, 0); // No second, paint-only inset.
     }
     expect(t.widget<TextField>(find.byType(TextField)).controller!.text, source);
   }, skip: !Platform.isWindows);
@@ -99,8 +121,7 @@ void main() {
     await startApp(t, const MarkdownApp(initialText: source));
     await t.binding.setSurfaceSize(const Size(396, 450));
     await t.pumpAndSettle();
-    final rich = find.byWidgetPredicate((w) => w is RichText &&
-        w.text.toPlainText() == '前缀$body后缀');
+    final rich = codeParagraph();
     final paragraph = t.renderObject<RenderParagraph>(rich);
     final run = collectInlineCodeRuns(paragraph.text).single;
     final bounds = paragraph.getBoxesForSelection(
@@ -114,11 +135,120 @@ void main() {
     expect(find.text('1/1'), findsOneWidget);
     final overlay = find.byWidgetPredicate((w) => w is CustomPaint && w.foregroundPainter is PreviewFindPainter);
     final highlight = (t.widget<CustomPaint>(overlay).foregroundPainter! as PreviewFindPainter).currentGlyphBox()!;
-    final p = t.renderObject<RenderParagraph>(rich);
-    final offset = p.text.toPlainText().indexOf('omega');
-    final glyph = p.getBoxesForSelection(TextSelection(baseOffset: offset, extentOffset: offset + 1)).first;
-    expect(highlight.shift(t.getTopLeft(overlay)).contains(p.localToGlobal(glyph.toRect().center)), isTrue);
+    expect(highlight.shift(t.getTopLeft(overlay)).contains(edgeGlyph(t, 'omega').center), isTrue);
   }, skip: !Platform.isWindows);
+  testWidgets('Inline code at paragraph edges reserves room on both sides across soft wraps', (t) async {
+    await startApp(t, const MarkdownApp());
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    final editor = t.widget<TextField>(find.byType(TextField, skipOffstage: false)).controller!;
+    for (final payload in ['甲乙 alpha beta gamma omega', 'abcdefghijklmnopqrstuvwxyz', '行内代码末尾']) {
+      await t.binding.setSurfaceSize(const Size(1000, 550));
+      editor.text = '`$payload`';
+      await t.pumpAndSettle();
+      final first = payload.characters.first;
+      final last = payload.characters.last;
+      final wide = t.renderObject<RenderParagraph>(codeParagraph());
+      final range = collectInlineCodeRuns(wide.text).single;
+      final full = glyphBounds(wide, range.start, range.end);
+      final viewportInset = 1000 - wide.constraints.maxWidth;
+      for (final width in [full.width + 1, full.width - 2, 131.0, 95.0]) {
+        await t.binding.setSurfaceSize(Size(width + viewportInset, 550));
+        await t.pumpAndSettle();
+        final p = t.renderObject<RenderParagraph>(codeParagraph());
+        final bounds = t.getRect(codeParagraph());
+        final head = edgeGlyph(t, first);
+        final tail = edgeGlyph(t, last);
+        final current = collectInlineCodeRuns(p.text).single;
+        final headBox = glyphBounds(p, current.start, current.start + 1);
+        final tailBox = glyphBounds(p, current.end - 1, current.end);
+        expect(head.left - headBox.left, closeTo(4, .1));
+        expect(tailBox.right - tail.right, closeTo(4, .1),reason: '$payload width=$width max=${p.constraints.maxWidth} run=${current.start}..${current.end}');
+        expect(tailBox.contains(tail.center), isTrue);
+        expect(tailBox.right, lessThanOrEqualTo(bounds.right + .1));
+        if (width < full.width - .5) {
+          expect(tail.center.dy, greaterThan(head.center.dy));
+        }
+      }
+    }
+  }, skip: !Platform.isWindows);
+
+  testWidgets('A word fitting the next line does not leave its first or last letter behind', (t) async {
+    const source = '普通文字 `hello`';
+    await startApp(t, const MarkdownApp(initialText: source));
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    final p = t.renderObject<RenderParagraph>(codeParagraph());
+    final inset = 1200 - p.constraints.maxWidth;
+    final range = collectInlineCodeRuns(p.text).single;
+    final chip = glyphBounds(p, range.start, range.end);
+    final prefix = glyphBounds(p, 0, range.start);
+    for (final remaining in [chip.width - 5, chip.width * .6, chip.width * .3]) {
+      await t.binding.setSurfaceSize(Size(inset + prefix.width + remaining, 550));
+      await t.pumpAndSettle();
+      expect(edgeGlyph(t, 'h').center.dy, closeTo(edgeGlyph(t, 'o').center.dy, 1));
+    }
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Find resolves the first and last code grapheme and the next punctuation', (t) async {
+    const source = '甲`👩‍💻code尾`，普通';
+    await startApp(t, const MarkdownApp(initialText: source));
+    final field = t.widget<TextField>(find.byType(TextField));
+    field.focusNode!.requestFocus();
+    await ctrl(t, LogicalKeyboardKey.keyF);
+    for (final needle in ['👩‍💻', '尾', '，']) {
+      await t.enterText(find.widgetWithText(TextField, '查找内容'), needle);
+      await t.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+      final overlay = find.byWidgetPredicate((w) =>
+          w is CustomPaint && w.foregroundPainter is PreviewFindPainter);
+      final hit = (t.widget<CustomPaint>(overlay).foregroundPainter! as PreviewFindPainter)
+          .currentGlyphBox()!.shift(t.getTopLeft(overlay));
+      final p = t.renderObject<RenderParagraph>(codeParagraph());
+      final pos = p.text.toPlainText().indexOf(needle);
+      final actual = pos < 0 ? edgeGlyph(t, needle) : glyphBounds(p, pos, pos + needle.length);
+      expect(hit.left, closeTo(actual.left, .1));
+      expect(hit.right, closeTo(actual.right, .1));
+      expect(hit.contains(actual.center), isTrue);
+    }
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Padded inline code remains clickable as a link label', (t) async {
+    const source = '[`file`](attachment.txt)';
+    const channel = MethodChannel('h2readmd/document_links');
+    final calls = <MethodCall>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await startApp(t, const MarkdownApp(initialText: source, initialPath: r'C:\notes\a.md'));
+    await t.tapAt(edgeGlyph(t, 'file').center);
+    await t.pumpAndSettle();
+    expect(calls.single.arguments, r'C:\notes\attachment.txt');
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Preview copy omits layout edges from adjacent code and punctuation', (t) async {
+    const source = '`甲`，x`123`。`末`';
+    await startApp(t, const MarkdownApp(initialText: source));
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    String? copied;
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final region = t.state<SelectableRegionState>(find.byType(SelectableRegion));
+    region.selectAll();
+    region.contextMenuButtonItems.firstWhere((item) => item.type == ContextMenuButtonType.copy).onPressed!();
+    await t.pump();
+    expect(copied, '甲，x123。末');
+    expect(t.widget<TextField>(find.byType(TextField, skipOffstage: false)).controller!.text, source);
+  }, skip: !Platform.isWindows);
+
   testWidgets('Touching bold uses a single reversible edit and retains the source selection', (t) async {
     await startApp(t, const MarkdownApp(initialText: '这是**加粗文字**'));
     final field = t.widget<TextField>(find.byType(TextField));
@@ -385,14 +515,14 @@ void main() {
         expect(find.byType(OrderedListView), findsOneWidget);
         InlineSpan rendered(String text) => tester.widget<RichText>(
           find.descendant(of: find.byType(SliverGptMarkdown), matching:
-            find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith(text))),
+            find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText(includePlaceholders: false).startsWith(text))),
         ).text;
         expect(rendered('Pending').getSpanForPosition(const TextPosition(offset: 1))
             ?.style?.fontWeight, FontWeight.bold);
         expect(rendered('Nested').getSpanForPosition(const TextPosition(offset: 1))
             ?.style?.fontStyle, FontStyle.italic);
-        final formatted = rendered('code link');
-        expect(collectInlineCodeRuns(formatted).single.end, 4);
+        final formatted = tester.widget<RichText>(codeParagraph()).text;
+        expect(collectInlineCodeRuns(formatted), hasLength(1));
         expect(collectInlineTapRuns(formatted).single.onTap, isNotNull);
         await tester.tap(boxes.first);
         await tester.pump();

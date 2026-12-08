@@ -17,6 +17,7 @@ class EditorMenu extends StatefulWidget {
       required this.width,
       this.style,
       this.statesController,
+      this.matchAnchorWidth = false,
       this.height = EditorUi.target});
 
   final String tip;
@@ -25,6 +26,7 @@ class EditorMenu extends StatefulWidget {
   // Built once per opening so command handlers retain the opening selection.
   final EditorMenuItemsBuilder items;
   final double width, height;
+  final bool matchAnchorWidth;
   final ButtonStyle? style;
   final WidgetStatesController? statesController;
   @override
@@ -130,7 +132,12 @@ class _EditorMenuState extends State<EditorMenu>
               groupId: info.tapRegionGroupId,
               consumeOutsideTaps: false,
               onTapOutside: (_) => menu.close(),
-              child: TextFieldTapRegion(child: panel))),
+              child: TextFieldTapRegion(
+                  child: SizedBox(
+                      width: widget.matchAnchorWidth
+                          ? info.anchorRect.width
+                          : null,
+                      child: panel)))),
     );
   }
 }

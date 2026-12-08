@@ -878,6 +878,32 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
   }
 
+  testWidgets('Heading menu edges match its field in the toolbar and paragraph panel', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '## 标题'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    field.focusNode!.requestFocus();
+    field.controller!.selection = const TextSelection.collapsed(offset: 4);
+    for (final width in [900.0, 396.0]) {
+      await t.binding.setSurfaceSize(Size(width, 400));
+      await t.pumpAndSettle();
+      if (width == 396) {
+        await t.tap(find.byTooltip('段落格式'));
+        await t.pumpAndSettle();
+      }
+      final trigger = find.byTooltip('段落样式');
+      final anchor = t.getRect(trigger);
+      await t.tap(trigger);
+      await t.pumpAndSettle();
+      final panel = find.ancestor(of: find.text('标题6'),
+          matching: find.byType(SingleChildScrollView)).first;
+      expect(t.getRect(panel).left, closeTo(anchor.left, .001));
+      expect(t.getRect(panel).right, closeTo(anchor.right, .001));
+      await t.tap(trigger);
+      await t.pumpAndSettle();
+    }
+    expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
   testWidgets('An open theme menu follows changes made in another window', (t) async {
     final preference = ThemePreference();
     addTearDown(preference.dispose);

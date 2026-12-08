@@ -279,11 +279,12 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
 
     Widget menu(
         String tooltip, Widget face, double width, List<FormatCommand> commands,
-        {double height = EditorUi.target}) {
+        {double height = EditorUi.target, bool matchAnchorWidth = false}) {
       final available = commands.any(canRun);
       return EditorMenu(
           width: width,
           height: height,
+          matchAnchorWidth: matchAnchorWidth,
           tip: menuTip(tooltip, available),
           enabled: available,
           face: DefaultTextStyle.merge(
@@ -359,6 +360,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                   block.heading == null ? '' : labels[block.heading!]),
               _Group.headingWidth,
               headings.toList(),
+              matchAnchorWidth: true,
               height: EditorUi.target),
         );
 

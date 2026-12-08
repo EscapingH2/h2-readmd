@@ -47,7 +47,7 @@ void main() {
           enabled: true,
           width: 34,
           items: (_) =>
-              [EditorMenuItem(onPressed: () {}, child: const Text('菜单项'))]),
+              [EditorMenuItem(onPressed: () {}, label: '菜单项')]),
       EditorAction(
           tip: '其他按钮', onPressed: () => presses++, child: const SizedBox()),
     ]))));
@@ -147,7 +147,7 @@ void main() {
                   items: (_) => [
                         EditorMenuItem(
                             onPressed: () => choices++,
-                            child: const Text('设为未完成'))
+                            label: '设为未完成')
                       ])));
       expect(t.getSize(find.byKey(boundary)), const Size(54, 34));
       final origin = t.getTopLeft(find.byKey(boundary));

@@ -1022,9 +1022,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: widget.preference,
       builder: (context, current, _) {
-        final face = EditorChoiceFace(label, selected: current == mode);
         return menuItem ? EditorMenuItem(selected: current == mode,
-          onPressed: () => widget.onThemeSelected(mode), child: face) : face;
+          onPressed: () => widget.onThemeSelected(mode), label: label) : EditorChoiceFace(label, selected: current == mode);
       },
     );
   }
@@ -1032,15 +1031,15 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _toolbarMore() => EditorMenu(
     tip: '更多', face: const EditorIcon(EditorSymbol.more), enabled: true, width: EditorUi.target,
     items: (_) => [
-      EditorMenuItem(onPressed: _newFile, child: const Text('新建')),
-      EditorMenuItem(onPressed: _open, child: const Text('打开')),
-      EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), child: const Text('另存为')),
-      EditorMenuItem(onPressed: () => _openFind(false), child: const Text('查找  Ctrl+F')),
-      EditorMenuItem(onPressed: () => _openFind(true), child: const Text('替换  Ctrl+H')),
+      EditorMenuItem(onPressed: _newFile, label: '新建'),
+      EditorMenuItem(onPressed: _open, label: '打开'),
+      EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), label: '另存为'),
+      EditorMenuItem(onPressed: () => _openFind(false), label: '查找  Ctrl+F'),
+      EditorMenuItem(onPressed: () => _openFind(true), label: '替换  Ctrl+H'),
       const Divider(height: 8),
       for (final mode in ThemeMode.values)
         _themeChoice(mode, menuItem: true),
-      EditorMenuItem(onPressed: () => _setView(ViewMode.both, resetSplit: true), child: const Text('恢复默认布局')),
+      EditorMenuItem(onPressed: () => _setView(ViewMode.both, resetSplit: true), label: '恢复默认布局'),
     ],
   );
 
@@ -1239,11 +1238,11 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                 if (value == 'reset') _setView(ViewMode.both, resetSplit: true);
               },
               itemBuilder: (context) => [
-                const PopupMenuItem(value: 'saveAs', child: Text('另存为')),
+                editorChoice('saveAs', const EditorChoiceFace('另存为')),
                 const PopupMenuDivider(),
                 for (final mode in ThemeMode.values)
                   editorChoice('theme-${mode.name}', _themeChoice(mode)),
-                PopupMenuItem(value: 'reset', child: Text('恢复默认布局')),
+                editorChoice('reset', const EditorChoiceFace('恢复默认布局')),
               ],
             ),
           ],

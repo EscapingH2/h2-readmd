@@ -1,53 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'editor_icons.dart';
+export 'editor_icons.dart';
+export 'editor_menu.dart' show EditorChoiceFace;
 import 'editor_ui_theme.dart';
 import 'editor_menu.dart';
-
-enum EditorSymbol {
-  columns('columns-2'),
-  edit('pencil'),
-  preview('eye'),
-  undo('undo-2'),
-  redo('redo-2'),
-  textGroup('type'),
-  paragraphGroup('align-left'),
-  blockGroup('blocks'),
-  save('save'),
-  more('ellipsis-vertical'),
-  bold('bold'),
-  italic('italic'),
-  strike('strikethrough'),
-  code('code'),
-  bullet('list'),
-  ordered('list-ordered'),
-  task('list-checks'),
-  quote('text-quote'),
-  block('braces'),
-  rule('minus'),
-  up('chevron-up'),
-  down('chevron-down'),
-  close('x'),
-  check('check');
-
-  const EditorSymbol(this.asset);
-  final String asset;
-}
-
-class EditorIcon extends StatelessWidget {
-  const EditorIcon(this.symbol, {super.key, this.size = EditorUi.icon});
-  final EditorSymbol symbol;
-  final double size;
-  @override
-  Widget build(BuildContext context) =>
-      SvgPicture.asset('assets/lucide/${symbol.asset}.svg',
-          width: size,
-          height: size,
-          excludeFromSemantics: true,
-          colorFilter: ColorFilter.mode(
-              IconTheme.of(context).color ??
-                  Theme.of(context).colorScheme.onSurface,
-              BlendMode.srcIn));
-}
 
 class EditorAction extends StatelessWidget {
   const EditorAction(
@@ -218,34 +174,3 @@ PopupMenuItem<T> editorChoice<T>(T value, Widget face, {bool enabled = true}) =>
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: face,
     );
-
-class EditorChoiceFace extends StatelessWidget {
-  const EditorChoiceFace(this.label,
-      {super.key, required this.selected, this.enabled = true});
-  final String label;
-  final bool selected, enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = enabled ? scheme.onSurface : Theme.of(context).disabledColor;
-    return Semantics(
-        selected: selected,
-        child: Container(
-            height: EditorUi.target,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(children: [
-              SizedBox(
-                  width: 18,
-                  child: selected
-                      ? IconTheme(
-                          data: IconThemeData(color: color),
-                          child: const EditorIcon(EditorSymbol.check, size: 16))
-                      : null),
-              const SizedBox(width: 6),
-              Flexible(
-                  child:
-                      Text(label, style: TextStyle(color: color, fontSize: 13)))
-            ])));
-  }
-}

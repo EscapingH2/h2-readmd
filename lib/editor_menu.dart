@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'editor_ui_theme.dart';
+import 'editor_icons.dart';
 
 /// Desktop dropdown. Only its panel participates in overlay hit testing.
 class EditorMenu extends StatefulWidget {
@@ -232,7 +233,7 @@ class _SelectionMenu extends StatelessWidget {
                         composing && entry.key != ContextMenuButtonKind.copy
                             ? null
                             : callbacks[entry.key],
-                    child: Text(entry.value)),
+                    label: entry.value),
           ]),
         ))),
       ),
@@ -243,11 +244,11 @@ class _SelectionMenu extends StatelessWidget {
 class EditorMenuItem extends StatelessWidget {
   const EditorMenuItem(
       {super.key,
-      required this.child,
+      required this.label,
       required this.onPressed,
       this.selected = false});
   final bool selected;
-  final Widget child;
+  final String label;
   final VoidCallback? onPressed;
 
   @override
@@ -267,7 +268,38 @@ class EditorMenuItem extends StatelessWidget {
               MenuController.maybeOf(context)?.close();
               onPressed!();
             },
-      child: child);
+      child: EditorChoiceFace(label,
+          selected: selected, enabled: onPressed != null));
+}
+
+class EditorChoiceFace extends StatelessWidget {
+  const EditorChoiceFace(this.label,
+      {super.key, this.selected = false, this.enabled = true});
+  final String label;
+  final bool selected, enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = enabled ? scheme.onSurface : Theme.of(context).disabledColor;
+    return Semantics(
+        selected: selected,
+        child: SizedBox(
+            height: EditorUi.target,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                  width: 14,
+                  child: selected
+                      ? IconTheme(
+                          data: IconThemeData(color: color),
+                          child: const EditorIcon(EditorSymbol.check, size: 14))
+                      : null),
+              const SizedBox(width: 4),
+              Flexible(
+                  child:
+                      Text(label, style: TextStyle(color: color, fontSize: 13)))
+            ])));
+  }
 }
 
 class _PanelPosition extends SingleChildLayoutDelegate {

@@ -267,18 +267,9 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                       ? active(f)
                       : blockActive(f as BlockFormat),
                   onPressed: canRun(f) ? () => execute(f, target) : null,
-                  child: f == BlockFormat.decreaseQuote ||
-                          f == BlockFormat.clearQuote ||
-                          f == BlockFormat.toggle
-                      ? Text(labels[(f as BlockFormat).index])
-                      : EditorChoiceFace(
-                          f is InlineFormat
-                              ? tip(f)
-                              : labels[(f as BlockFormat).index],
-                          selected: f is InlineFormat
-                              ? active(f)
-                              : blockActive(f as BlockFormat),
-                          enabled: canRun(f)))
+                  label: f is InlineFormat
+                      ? tip(f)
+                      : labels[(f as BlockFormat).index])
           ];
         };
 

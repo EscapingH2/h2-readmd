@@ -1001,6 +1001,83 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !Platform.isWindows);
 
+  testWidgets('Windows edit menu follows clipboard, selection and composition', (t) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? clipboard;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.hasStrings') return {'value': clipboard?.isNotEmpty == true};
+      if (call.method == 'Clipboard.getData') return {'text': clipboard};
+      if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await startApp(t, const MarkdownApp(initialText: '中文测试'));
+    await t.binding.setSurfaceSize(const Size(396,250));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final c = field.controller!;
+    final edit = t.state<EditableTextState>(find.byType(EditableText));
+    field.focusNode!.requestFocus();
+    c.selection = const TextSelection.collapsed(offset: 2);
+    await t.pumpAndSettle();
+    Future<void> open() async {
+      edit.showToolbar();
+      await t.pumpAndSettle();
+    }
+    bool enabled(String label) => t.widget<TextButton>(find.widgetWithText(TextButton, label)).onPressed != null;
+    await t.tapAt(t.getTopLeft(find.byType(TextField)) + const Offset(3, 8),
+        buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    expect(enabled('剪切'), isFalse);
+    expect(enabled('复制'), isFalse);
+    expect(enabled('粘贴'), isFalse);
+    expect(enabled('全选'), isTrue);
+    c.selection = const TextSelection(baseOffset: 2, extentOffset: 0);
+    await t.pumpAndSettle();
+    await t.tap(find.text('复制'));
+    await t.pumpAndSettle();
+    expect(clipboard, '中文');
+    await open();
+    expect(enabled('粘贴'), isTrue);
+    await t.tap(find.text('剪切'));
+    await t.pumpAndSettle();
+    expect(c.text, '测试');
+    await open();
+    await t.tap(find.text('粘贴'));
+    await t.pumpAndSettle();
+    expect(c.text, '中文测试');
+    c.value = c.value.copyWith(composing: const TextRange(start: 0,end: 2));
+    await open();
+    expect(enabled('粘贴'), isFalse);
+    await t.tap(find.byTooltip('更多'));
+    await t.pumpAndSettle();
+    expect(find.text('剪切'), findsNothing);
+    expect(find.text('打开'), findsOneWidget);
+    expect(c.text, '中文测试');
+    expect(t.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+
+  testWidgets('Preview context menu stays in the minimum window and is read only', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '只读预览'));
+    await t.binding.setSurfaceSize(const Size(396,250));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    await t.tapAt(const Offset(390, 241), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    expect(find.text('剪切'), findsNothing);
+    expect(find.text('粘贴'), findsNothing);
+    for (final label in ['复制', '全选']) {
+      final item = find.widgetWithText(TextButton, label);
+      final bounds = t.getRect(item);
+      expect(bounds.right, lessThanOrEqualTo(396));
+      expect(bounds.bottom, lessThanOrEqualTo(250));
+    }
+    await t.tap(find.text('全选'));
+    await t.pumpAndSettle();
+    expect(find.text('复制'), findsNothing);
+    expect(t.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+
   testWidgets('Minimum window keeps the close actions and replace panel usable', (t) async {
     await startApp(t, const MarkdownApp());
     await t.binding.setSurfaceSize(const Size(396, 250));

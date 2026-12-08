@@ -628,9 +628,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         title: const Text('有未保存的修改'),
         content: const Text('保存当前文档后继续？'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, 'cancel'), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: const Text('不保存')),
-          FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('保存')),
+          TextButton(style: EditorUi.dialogButton(context), onPressed: () => Navigator.pop(context, 'cancel'), child: const Text('取消')),
+          TextButton(style: EditorUi.dialogButton(context), onPressed: () => Navigator.pop(context, 'discard'), child: const Text('不保存')),
+          FilledButton(style: EditorUi.dialogButton(context, primary: true), onPressed: () => Navigator.pop(context, 'save'), child: const Text('保存')),
         ],
       ),
     );
@@ -782,8 +782,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       scrollable: true,
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       title: Text(title),
-      content: SelectableText(message),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('知道了'))],
+      content: SelectableText(message, contextMenuBuilder: editorTextMenu),
+      actions: [FilledButton(style: EditorUi.dialogButton(context, primary: true), onPressed: () => Navigator.pop(context), child: const Text('知道了'))],
     ),
   );
 
@@ -822,6 +822,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                 RedoTextIntent(SelectionChangedCause.keyboard),
           } : const <ShortcutActivator, Intent>{},
           child: TextField(
+          contextMenuBuilder: editorTextMenu,
           key: _editorKey,
           focusNode: _editorFocus,
           controller: _controller,
@@ -931,6 +932,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _preview({bool visible = true}) => Container(
         color: Theme.of(context).colorScheme.surface,
         child: _markdownTheme(SelectionArea(
+          contextMenuBuilder: editorPreviewMenu,
           focusNode: _previewFocus,
           onSelectionChanged: (content) => _previewSelection = content?.plainText ?? '',
           child: CustomPaint(
@@ -1013,13 +1015,17 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         ),
       );
 
-  Widget _themeChoice(ThemeMode mode) {
+  Widget _themeChoice(ThemeMode mode, {bool menuItem = false}) {
     final label = switch (mode) {
       ThemeMode.system => '跟随系统', ThemeMode.light => '浅色', ThemeMode.dark => '深色',
     };
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: widget.preference,
-      builder: (context, current, _) => EditorChoiceFace(label, selected: current == mode),
+      builder: (context, current, _) {
+        final face = EditorChoiceFace(label, selected: current == mode);
+        return menuItem ? EditorMenuItem(selected: current == mode,
+          onPressed: () => widget.onThemeSelected(mode), child: face) : face;
+      },
     );
   }
 
@@ -1033,7 +1039,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       EditorMenuItem(onPressed: () => _openFind(true), child: const Text('替换  Ctrl+H')),
       const Divider(height: 8),
       for (final mode in ThemeMode.values)
-        EditorMenuItem(onPressed: () => widget.onThemeSelected(mode), child: _themeChoice(mode)),
+        _themeChoice(mode, menuItem: true),
       EditorMenuItem(onPressed: () => _setView(ViewMode.both, resetSplit: true), child: const Text('恢复默认布局')),
     ],
   );
@@ -1137,14 +1143,14 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _findPanel() {
     final colors = Theme.of(context).colorScheme;
     final enabled = _find.current != null;
-    const radius = BorderRadius.all(Radius.circular(6));
     final border = OutlineInputBorder(
-      borderRadius: radius, borderSide: BorderSide(color: colors.outlineVariant));
+      borderRadius: EditorUi.radius, borderSide: BorderSide(color: colors.outlineVariant));
     final focusedBorder = border.copyWith(borderSide: BorderSide(width: 1.5,
       color: Color.alphaBlend(colors.onSurfaceVariant.withValues(alpha: .5), colors.outlineVariant)));
     final buttonStyle = EditorUi.button(context).copyWith(
       padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:8)));
     Widget field(bool replace) => TextField(
+      contextMenuBuilder: editorTextMenu,
       key: replace ? _replacementKey : _queryKey,
       controller: replace ? _replacement : _query,
       focusNode: replace ? _replacementFocus : _queryFocus,
@@ -1172,8 +1178,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       TextButton(style: buttonStyle, onPressed: enabled ? () => _replaceFind(true) : null, child: const Text('全部替换')),
     ]);
     return Material(elevation: 3, color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: colors.outlineVariant)),
+      shape: Theme.of(context).popupMenuTheme.shape,
       child: Padding(padding: const EdgeInsets.all(6), child: LayoutBuilder(builder: (_, box) {
         Widget row(Widget input, Widget controls) => box.maxWidth < 320
             ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

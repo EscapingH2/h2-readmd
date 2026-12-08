@@ -18,6 +18,33 @@ abstract final class EditorUi {
       RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(color: Theme.of(c).colorScheme.outlineVariant));
+  static ButtonStyle dialogButton(BuildContext context,
+      {bool primary = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = button(context).copyWith(
+      minimumSize: const WidgetStatePropertyAll(Size(58, 34)),
+      padding:
+          const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+    );
+    if (!primary) return style;
+    return style.copyWith(
+      foregroundColor: WidgetStatePropertyAll(scheme.onPrimary),
+      backgroundColor: WidgetStateProperty.resolveWith((states) =>
+          Color.alphaBlend(
+              buttonBackground(scheme.brightness, states).withValues(
+                  alpha: states.contains(WidgetState.pressed) ||
+                          states.contains(WidgetState.hovered)
+                      ? .38
+                      : 0),
+              scheme.primary)),
+      side: WidgetStateProperty.resolveWith((states) => BorderSide(
+          color: states.contains(WidgetState.focused)
+              ? scheme.onPrimary
+              : Colors.transparent,
+          width: 2)),
+    );
+  }
+
   static Color buttonBackground(Brightness brightness, Set<WidgetState> states,
       {bool selected = false}) {
     final dark = brightness == Brightness.dark;
@@ -113,7 +140,26 @@ ThemeData editorTheme(
         shape: RoundedRectangleBorder(
             borderRadius: EditorUi.menuRadius, side: BorderSide(color: border)),
         position: PopupMenuPosition.under),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+          borderRadius: EditorUi.menuRadius, side: BorderSide(color: border)),
+      titleTextStyle: TextStyle(
+          color: text,
+          fontSize: 19,
+          fontWeight: FontWeight.w600,
+          fontFamily: readingFont,
+          fontFamilyFallback: fallback),
+      contentTextStyle: TextStyle(
+          color: text,
+          fontSize: 14,
+          fontFamily: readingFont,
+          fontFamilyFallback: fallback),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+    ),
     tooltipTheme: TooltipThemeData(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         waitDuration: const Duration(milliseconds: 450),
         decoration: BoxDecoration(color: text, borderRadius: EditorUi.radius),
         textStyle: TextStyle(

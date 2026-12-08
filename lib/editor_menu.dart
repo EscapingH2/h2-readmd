@@ -105,32 +105,23 @@ class _EditorMenuState extends State<EditorMenu>
       overlayBuilder: _overlay);
 
   Widget _overlay(BuildContext context, RawMenuOverlayInfo info) {
-    final theme = Theme.of(context);
-    final panel = Material(
-      color: theme.colorScheme.surface,
-      elevation: 3,
-      shape: theme.popupMenuTheme.shape,
-      clipBehavior: Clip.antiAlias,
-      child: Semantics(
-          role: SemanticsRole.menu,
-          child: Shortcuts(
-              shortcuts: const {
-                SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-                SingleActivator(LogicalKeyboardKey.arrowDown):
-                    NextFocusIntent(),
-                SingleActivator(LogicalKeyboardKey.arrowUp):
-                    PreviousFocusIntent(),
-              },
-              child: FocusScope(
-                  node: scope,
-                  child: IntrinsicWidth(
-                    child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(4),
-                        child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: entries)),
-                  )))),
+    final panel = _MenuSurface(
+      child: Shortcuts(
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+            SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
+            SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
+          },
+          child: FocusScope(
+              node: scope,
+              child: IntrinsicWidth(
+                child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(4),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: entries)),
+              ))),
     );
     return CustomSingleChildLayout(
       delegate: _PanelPosition(info.anchorRect),
@@ -154,15 +145,115 @@ class _EditorMenuState extends State<EditorMenu>
   }
 }
 
+class _MenuSurface extends StatelessWidget {
+  const _MenuSurface({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Theme.of(context).colorScheme.surface,
+        elevation: 3,
+        shape: Theme.of(context).popupMenuTheme.shape,
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(role: SemanticsRole.menu, child: child),
+      );
+}
+
+// Use the framework's selection overlay and editing actions. Outside pointer
+// events remain available to the editor and to other toolbar controls.
+Widget editorTextMenu(BuildContext context, EditableTextState editor) {
+  if (Theme.of(context).platform != TargetPlatform.windows) {
+    return AdaptiveTextSelectionToolbar.editableText(editableTextState: editor);
+  }
+  // Reading the anchors can consume the secondary-click position in Flutter.
+  // Keep the panel still when the asynchronous clipboard result arrives.
+  final anchor = editor.contextMenuAnchors.primaryAnchor;
+  return ListenableBuilder(
+    listenable:
+        Listenable.merge([editor.clipboardStatus, editor.widget.controller]),
+    builder: (context, child) => _SelectionMenu(
+      anchor: anchor,
+      items: editor.contextMenuButtonItems,
+      close: editor.hideToolbar,
+      composing: !editor.textEditingValue.composing.isCollapsed,
+      readOnly: editor.widget.readOnly,
+    ),
+  );
+}
+
+Widget editorPreviewMenu(BuildContext context, SelectableRegionState region) {
+  if (Theme.of(context).platform != TargetPlatform.windows) {
+    return AdaptiveTextSelectionToolbar.selectableRegion(
+        selectableRegionState: region);
+  }
+  return _SelectionMenu(
+      anchor: region.contextMenuAnchors.primaryAnchor,
+      items: region.contextMenuButtonItems,
+      close: region.hideToolbar,
+      readOnly: true);
+}
+
+class _SelectionMenu extends StatelessWidget {
+  const _SelectionMenu(
+      {required this.anchor,
+      required this.items,
+      required this.close,
+      required this.readOnly,
+      this.composing = false});
+  final Offset anchor;
+  final List<ContextMenuButtonItem> items;
+  final VoidCallback close;
+  final bool readOnly, composing;
+  static const labels = {
+    ContextMenuButtonKind.cut: '剪切',
+    ContextMenuButtonKind.copy: '复制',
+    ContextMenuButtonKind.paste: '粘贴',
+    ContextMenuButtonKind.selectAll: '全选',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final callbacks = {for (final item in items) item.kind: item.onPressed};
+    return CustomSingleChildLayout(
+      delegate: _PanelPosition(anchor & Size.zero),
+      child: TapRegion(
+        onTapOutside: (_) => close(),
+        child: TextFieldTapRegion(
+            child: _MenuSurface(
+                child: SingleChildScrollView(
+          padding: const EdgeInsets.all(4),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final entry in labels.entries)
+              if (!readOnly ||
+                  entry.key == ContextMenuButtonKind.copy ||
+                  entry.key == ContextMenuButtonKind.selectAll)
+                EditorMenuItem(
+                    onPressed:
+                        composing && entry.key != ContextMenuButtonKind.copy
+                            ? null
+                            : callbacks[entry.key],
+                    child: Text(entry.value)),
+          ]),
+        ))),
+      ),
+    );
+  }
+}
+
 class EditorMenuItem extends StatelessWidget {
   const EditorMenuItem(
-      {super.key, required this.child, required this.onPressed});
+      {super.key,
+      required this.child,
+      required this.onPressed,
+      this.selected = false});
+  final bool selected;
   final Widget child;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => TextButton(
-      style: EditorUi.button(context).copyWith(
+      style: EditorUi.button(context, selected: selected).copyWith(
+          visualDensity: VisualDensity.standard,
           alignment: Alignment.centerLeft,
           minimumSize:
               const WidgetStatePropertyAll(Size(104, EditorUi.menuItem)),
@@ -173,7 +264,7 @@ class EditorMenuItem extends StatelessWidget {
       onPressed: onPressed == null
           ? null
           : () {
-              MenuController.maybeOf(context)!.close();
+              MenuController.maybeOf(context)?.close();
               onPressed!();
             },
       child: child);

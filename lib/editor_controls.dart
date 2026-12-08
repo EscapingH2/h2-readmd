@@ -234,10 +234,6 @@ class EditorChoiceFace extends StatelessWidget {
         child: Container(
             height: EditorUi.target,
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-                borderRadius: EditorUi.radius,
-                color:
-                    selected ? scheme.secondaryContainer : Colors.transparent),
             child: Row(children: [
               SizedBox(
                   width: 18,

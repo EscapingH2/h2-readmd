@@ -780,6 +780,14 @@ void main() {
       await tester.tap(find.text('全部替换'));
       await tester.pump();
       expect(doc.text, 'new new new');
+      if (mode == '预览') {
+        await ctrl(LogicalKeyboardKey.keyZ);
+        expect(doc.text, 'new new new');
+        await tester.tap(find.byTooltip('编辑'));
+        await tester.pump();
+        tester.widget<TextField>(find.byType(TextField).first).focusNode!.requestFocus();
+        await tester.pump();
+      }
       await ctrl(LogicalKeyboardKey.keyZ);
       expect(doc.text, 'new old old');
       await ctrl(LogicalKeyboardKey.keyZ);
@@ -946,6 +954,123 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Window shortcuts use the active route and preserve the draft on cancel', (t) async {
+    const storage = MethodChannel('h2readmd/storage');
+    final calls = <String>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(storage, (call) async {
+      calls.add(call.method);
+      return null; // Save As cancelled.
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+    await startApp(t, const MarkdownApp(initialText: 'draft'));
+    final doc = t.widget<TextField>(find.byType(TextField)).controller!;
+    await t.enterText(find.byType(TextField), 'changed');
+    await ctrl(t, LogicalKeyboardKey.keyH);
+    final replacement = find.widgetWithText(TextField, '替换为');
+    await t.enterText(replacement, 'input');
+    await ctrl(t, LogicalKeyboardKey.keyA);
+    expect(t.widget<TextField>(replacement).controller!.selection.textInside('input'), 'input');
+    for (final key in [LogicalKeyboardKey.keyZ, LogicalKeyboardKey.keyB, LogicalKeyboardKey.keyI]) {
+      await ctrl(t, key);
+      expect(doc.text, 'changed');
+    }
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await ctrl(t, LogicalKeyboardKey.keyS);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(calls, ['saveAs']);
+    await ctrl(t, LogicalKeyboardKey.keyW);
+    expect(find.text('有未保存的修改'), findsOneWidget);
+    await ctrl(t, LogicalKeyboardKey.keyS);
+    await ctrl(t, LogicalKeyboardKey.keyW);
+    expect(calls, ['saveAs']);
+    expect(find.text('有未保存的修改'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(doc.text, 'changed');
+    expect(find.text('有未保存的修改'), findsNothing);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Window shortcuts respect composition and both redo bindings', (t) async {
+    await startApp(t, const MarkdownApp(initialText: 'old'));
+    final editor = find.byType(TextField);
+    final controller = t.widget<TextField>(editor).controller!;
+    await t.enterText(editor, 'update');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(controller.text, 'old');
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(controller.text, 'update');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(controller.text, 'update');
+    controller.value = controller.value.copyWith(composing: const TextRange(start: 1, end: 3));
+    await t.pump();
+    final composing = controller.value;
+    for (final key in [LogicalKeyboardKey.keyW, LogicalKeyboardKey.keyZ, LogicalKeyboardKey.keyB]) {
+      await ctrl(t, key);
+      expect(controller.value, composing);
+      expect(find.text('有未保存的修改'), findsNothing);
+    }
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Window shortcuts leave document editing to the focused control', (t) async {
+    await startApp(t, const MarkdownApp(initialText: 'source'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final doc = field.controller!;
+    field.focusNode!.requestFocus();
+    doc.selection = const TextSelection(baseOffset: 0, extentOffset: 6);
+    await ctrl(t, LogicalKeyboardKey.keyB);
+    expect(doc.text, '**source**');
+    await t.tap(find.byTooltip('更多'));
+    await t.pumpAndSettle();
+    for (final key in [LogicalKeyboardKey.keyZ, LogicalKeyboardKey.keyI]) {
+      await ctrl(t, key);
+      expect(doc.text, '**source**');
+    }
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    await ctrl(t, LogicalKeyboardKey.keyF);
+    final query = find.byWidgetPredicate((widget) => widget is TextField && widget.decoration?.hintText == '查找内容');
+    expect(query, findsOneWidget);
+    await t.enterText(query, 'first');
+    await t.pump(const Duration(seconds: 1));
+    await t.enterText(query, 'second');
+    await t.pump(const Duration(seconds: 1));
+    final input = t.widget<TextField>(query).controller!;
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(input.text, 'first');
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(input.text, 'second');
+    expect(doc.text, '**source**');
+    await t.tap(find.byTooltip('更多'));
+    await t.pumpAndSettle();
+    await ctrl(t, LogicalKeyboardKey.keyH);
+    expect(find.text('另存为'), findsNothing);
+    expect(find.widgetWithText(TextField, '替换为'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+
+  testWidgets('Window shortcut hints fit the minimum width in both themes', (t) async {
+    await startApp(t, const MarkdownApp());
+    await t.binding.setSurfaceSize(const Size(396, 250));
+    for (final brightness in Brightness.values) {
+      t.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+      await t.tap(find.byTooltip('更多'));
+      await t.pumpAndSettle();
+      final right = t.getRect(find.text('Ctrl+N')).right;
+      for (final hint in ['Ctrl+N','Ctrl+O','Ctrl+Shift+S','Ctrl+F','Ctrl+H']) {
+        final box = t.getRect(find.text(hint));
+        expect(box.right, closeTo(right, .1));
+        expect(box.right, lessThan(396));
+      }
+      expect(t.getRect(find.text('另存为')).right, lessThan(t.getRect(find.text('Ctrl+Shift+S')).left));
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+    }
+  }, skip: !Platform.isWindows);
+
   testWidgets('Desktop menus pass the original click to the next target', (t) async {
     const storage = MethodChannel('h2readmd/storage');
     final calls = <MethodCall>[];
@@ -984,7 +1109,7 @@ void main() {
     expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
     expect(field.focusNode!.hasFocus, isTrue);
     await click('段落样式');
-    await click('保存');
+    await click('保存 (Ctrl+S)');
     expect(calls.map((call) => call.method), ['save']);
     expect(find.text('标题6'), findsNothing);
     await ctrl(t, LogicalKeyboardKey.keyZ);
@@ -1043,7 +1168,7 @@ void main() {
           final left = t.getTopLeft(text).dx;
           starts.add(left);
           expect(left - bounds.left, closeTo(compact ? 14 : 22, .01));
-          if (compact) expect(bounds.right - t.getRect(text).right, closeTo(14, .01));
+          if (compact) expect(bounds.right - t.getRect(trailing).right, closeTo(14, .01));
           final mark = find.descendant(of: item, matching: find.byWidgetPredicate(
               (w) => w is EditorIcon && w.symbol == EditorSymbol.check));
           expect(mark, face.label == checked ? findsOneWidget : findsNothing);
@@ -1069,7 +1194,7 @@ void main() {
           buttons: 2, kind: ui.PointerDeviceKind.mouse);
       await t.pumpAndSettle();
       final contextWidth = checkRows({'剪切','复制','粘贴','全选'}, compact: true);
-      expect(contextWidth, lessThan(quoteWidth));
+      expect(quoteWidth, lessThan(moreWidth));
       expect(contextWidth, lessThan(moreWidth));
       expect(t.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
@@ -1125,7 +1250,7 @@ void main() {
       await t.binding.setSurfaceSize(Size(width, 250));
       await t.pumpAndSettle();
       final tips = [
-        '保存','撤销','重做','更多',
+        '保存 (Ctrl+S)','撤销 (Ctrl+Z)','重做 (Ctrl+Y)','更多',
         if (width < 494) '文字格式',
         if (width < 710) '段落格式',
         if (width < 740) '区块格式',
@@ -1173,8 +1298,8 @@ void main() {
         await t.tap(find.byTooltip(tip)); await t.pumpAndSettle();
       }
       bool enabled(String tip) => t.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tip)).onPressed != null;
-      expect(enabled('撤销'), isFalse);
-      expect(enabled('重做'), isFalse);
+      expect(enabled('撤销 (Ctrl+Z)'), isFalse);
+      expect(enabled('重做 (Ctrl+Y)'), isFalse);
       await click('区块格式');
       await click('段落格式');
       expect(find.byKey(const ValueKey(BlockFormat.rule)), findsNothing);
@@ -1184,14 +1309,14 @@ void main() {
       await t.tap(last); await t.pumpAndSettle();
       expect(c.text, '###### abc');
       expect(find.byType(EditorDropdownFace), findsNothing);
-      expect(enabled('撤销'), isTrue);
+      expect(enabled('撤销 (Ctrl+Z)'), isTrue);
       await click('文字格式');
-      await click('撤销');
+      await click('撤销 (Ctrl+Z)');
       expect(c.value, original);
       expect(find.byKey(const ValueKey(InlineFormat.bold)), findsNothing);
-      expect(enabled('重做'), isTrue);
+      expect(enabled('重做 (Ctrl+Y)'), isTrue);
       await click('区块格式');
-      await click('重做');
+      await click('重做 (Ctrl+Y)');
       expect(c.text, '###### abc');
       await click('段落格式');
       await click('任务状态');
@@ -1204,7 +1329,7 @@ void main() {
       expect(find.byType(EditorDropdownFace), findsNothing);
       await click('文字格式');
       await click('预览');
-      for (final tip in ['撤销','重做','区块格式','段落格式','文字格式']) {
+      for (final tip in ['撤销 (Ctrl+Z)','重做 (Ctrl+Y)','区块格式','段落格式','文字格式']) {
         expect(enabled(tip), isFalse, reason:tip);
       }
       expect(t.takeException(), isNull);
@@ -1314,6 +1439,10 @@ void main() {
     await t.tapAt(t.getTopLeft(find.byType(TextField)) + const Offset(3, 8),
         buttons: 2, kind: ui.PointerDeviceKind.mouse);
     await t.pumpAndSettle();
+    final hintRight = t.getRect(find.text('Ctrl+X')).right;
+    for (final shortcut in ['Ctrl+C', 'Ctrl+V', 'Ctrl+A']) {
+      expect(t.getRect(find.text(shortcut)).right, closeTo(hintRight, .1));
+    }
     expect(enabled('剪切'), isFalse);
     expect(enabled('复制'), isFalse);
     expect(enabled('粘贴'), isFalse);
@@ -1332,6 +1461,7 @@ void main() {
     await t.tap(find.text('粘贴'));
     await t.pumpAndSettle();
     expect(c.text, '中文测试');
+
     c.value = c.value.copyWith(composing: const TextRange(start: 0,end: 2));
     await open();
     expect(enabled('粘贴'), isFalse);
@@ -1339,6 +1469,24 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('剪切'), findsNothing);
     expect(find.text('打开'), findsOneWidget);
+    expect(c.text, '中文测试');
+    await t.tap(find.byTooltip('更多'));
+    await t.pumpAndSettle();
+    c.clearComposing();
+    await ctrl(t, LogicalKeyboardKey.keyH);
+    final replacement = find.widgetWithText(TextField, '替换为');
+    final input = t.widget<TextField>(replacement).controller!;
+    await t.enterText(replacement, '输入框');
+    await ctrl(t, LogicalKeyboardKey.keyA);
+    await ctrl(t, LogicalKeyboardKey.keyC);
+    expect(clipboard, '输入框');
+    await ctrl(t, LogicalKeyboardKey.keyX);
+    expect(input.text, isEmpty);
+    // The Windows runner forwards Ctrl+V to this channel for the active field.
+    await messenger.handlePlatformMessage('h2readmd/desktop_input',
+        const StandardMethodCodec().encodeMethodCall(const MethodCall('paste')), null);
+    await t.pumpAndSettle();
+    expect(input.text, '输入框');
     expect(c.text, '中文测试');
     expect(t.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
@@ -1443,7 +1591,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await startApp(tester, const MarkdownApp(initialPath: r'C:\docs\lost.md', initialVersion: 'old'));
-    await tester.tap(find.byTooltip('保存'));
+    await tester.tap(find.byTooltip('保存 (Ctrl+S)'));
     await tester.pumpAndSettle();
     expect(nativeTitles.last, '*lost.md - H2 Readmd');
     await tester.pumpWidget(const SizedBox.shrink());

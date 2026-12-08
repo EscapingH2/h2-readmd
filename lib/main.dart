@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:material_ui/material_ui.dart' as markdown_ui;
 
+import 'editor_shortcuts.dart';
 import 'editor_ui_theme.dart';
 import 'theme_preference.dart';
 import 'editor_controls.dart';
@@ -552,8 +553,41 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }
   }
 
+  ShortcutRegistryEntry? _windowShortcuts;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!Platform.isWindows || _windowShortcuts != null) return;
+    // A dismissed menu can leave the route itself focused, above the page.
+    final commands = <EditorShortcut, VoidCallback>{
+      EditorShortcut.newFile: _newFile,
+      EditorShortcut.open: _open,
+      EditorShortcut.save: _save,
+      EditorShortcut.saveAs: () => _save(saveAs: true),
+      EditorShortcut.close: _closeWindowsWindow,
+      EditorShortcut.find: () => _openFind(false),
+      EditorShortcut.replace: () => _openFind(true),
+    };
+    _windowShortcuts = ShortcutRegistry.of(context).addAll({
+      for (final entry in commands.entries)
+        entry.key.activator: VoidCallbackIntent(() => _runWindowCommand(entry.value)),
+    });
+  }
+
+  void _runWindowCommand(VoidCallback action) {
+    if (_handlingExit || _exitCommitted || ModalRoute.of(context)?.isCurrent != true) return;
+    final input = _queryFocus.hasFocus ? _query : _replacementFocus.hasFocus ? _replacement : _controller;
+    if (_fieldFocused && !input.value.composing.isCollapsed) return;
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    final menu = focusContext == null ? null : MenuController.maybeOf(focusContext);
+    if (menu != null && menu.isOpen) menu.close();
+    action();
+  }
+
   @override
   void dispose() {
+    _windowShortcuts?.dispose();
     if (Platform.isWindows) windowManager.removeListener(this);
     _controller.removeListener(_changed);
     if (Platform.isWindows) {
@@ -822,12 +856,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _editor() {
     final editor = Container(
         color: Theme.of(context).colorScheme.surface,
-        child: Shortcuts(
-          shortcuts: Platform.isWindows ? const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.keyY, control: true):
-                RedoTextIntent(SelectionChangedCause.keyboard),
-          } : const <ShortcutActivator, Intent>{},
-          child: TextField(
+        child: TextField(
           contextMenuBuilder: editorTextMenu,
           key: _editorKey,
           focusNode: _editorFocus,
@@ -854,14 +883,19 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                 ? const EdgeInsets.symmetric(horizontal: 20)
                 : const EdgeInsets.all(20),
           ),
-          ),
         ),
       );
 
     if (!Platform.isWindows) return editor;
     final documentEditor = Actions(actions: {
-      UndoTextIntent: CallbackAction<UndoTextIntent>(onInvoke: (_) => _documentUndo.undo()),
-      RedoTextIntent: CallbackAction<RedoTextIntent>(onInvoke: (_) => _documentUndo.redo()),
+      UndoTextIntent: CallbackAction<UndoTextIntent>(onInvoke: (_) {
+        if (_controller.value.composing.isCollapsed) _documentUndo.undo();
+        return null;
+      }),
+      RedoTextIntent: CallbackAction<RedoTextIntent>(onInvoke: (_) {
+        if (_controller.value.composing.isCollapsed) _documentUndo.redo();
+        return null;
+      }),
     }, child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
       final keys = HardwareKeyboard.instance;
       if (!_editorFocus.hasFocus || _view == ViewMode.preview || !keys.isControlPressed ||
@@ -1042,11 +1076,11 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _toolbarMore() => EditorMenu(
     tip: '更多', face: const EditorIcon(EditorSymbol.more), enabled: true, width: EditorUi.target,
     items: (_) => [
-      EditorMenuItem(onPressed: _newFile, label: '新建'),
-      EditorMenuItem(onPressed: _open, label: '打开'),
-      EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), label: '另存为'),
-      EditorMenuItem(onPressed: () => _openFind(false), label: '查找', shortcut: 'Ctrl+F'),
-      EditorMenuItem(onPressed: () => _openFind(true), label: '替换', shortcut: 'Ctrl+H'),
+      EditorMenuItem(onPressed: _newFile, label: '新建', shortcut: EditorShortcut.newFile.label),
+      EditorMenuItem(onPressed: _open, label: '打开', shortcut: EditorShortcut.open.label),
+      EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), label: '另存为', shortcut: EditorShortcut.saveAs.label),
+      EditorMenuItem(onPressed: () => _openFind(false), label: '查找', shortcut: EditorShortcut.find.label),
+      EditorMenuItem(onPressed: () => _openFind(true), label: '替换', shortcut: EditorShortcut.replace.label),
       const Divider(height: 8),
       for (final mode in ThemeMode.values)
         _themeChoice(mode, menuItem: true),
@@ -1074,10 +1108,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             _editorFocus.requestFocus();
           }
           final controls = Row(children: [
-            action('保存', EditorSymbol.save, _busy ? null : () => _save()),
+            action(EditorShortcut.save.tip('保存'), EditorSymbol.save, _busy ? null : () => _save()),
             TextFieldTapRegion(child: Row(children: [
-              action('撤销', EditorSymbol.undo, canEdit && _documentUndo.canUndo ? () => historyAction(_documentUndo.undo) : null),
-              action('重做', EditorSymbol.redo, canEdit && _documentUndo.canRedo ? () => historyAction(_documentUndo.redo) : null),
+              action(EditorShortcut.undo.tip('撤销'), EditorSymbol.undo, canEdit && _documentUndo.canUndo ? () => historyAction(_documentUndo.undo) : null),
+              action(EditorShortcut.redo.tip('重做'), EditorSymbol.redo, canEdit && _documentUndo.canRedo ? () => historyAction(_documentUndo.redo) : null),
             ])),
             _toolbarMore(),
             const SizedBox(width: EditorUi.regionGap),
@@ -1290,34 +1324,20 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     if (!Platform.isWindows) return page;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () => _openFind(false),
-        const SingleActivator(LogicalKeyboardKey.keyH, control: true): () => _openFind(true),
         if (_panelOpen) const SingleActivator(LogicalKeyboardKey.escape): () {
           final composing = (_replacementFocus.hasFocus ? _replacement : _query).value.composing;
           if (!_fieldFocused || !composing.isValid || composing.isCollapsed) _closeFind();
         },
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
-          if (!_handlingExit && !_exitCommitted) _save();
-        },
       },
-      child: Focus(autofocus: true, onKeyEvent: (_, event) {
-        // Text fields handle their own intents. Check focus at dispatch time:
-        // a toolbar button or the preview can gain focus without rebuilding.
-        if (_fieldFocused || (!_panelOpen && !_previewFocus.hasFocus) ||
-            (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
-          return KeyEventResult.ignored;
-        }
-        final keys = HardwareKeyboard.instance;
-        if (!keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.keyZ) {
-          keys.isShiftPressed ? _documentUndo.redo() : _documentUndo.undo();
-        } else if (event.logicalKey == LogicalKeyboardKey.keyY && !keys.isShiftPressed) {
-          _documentUndo.redo();
-        } else {
-          return KeyEventResult.ignored;
-        }
-        return KeyEventResult.handled;
-      }, child: page),
+      child: Focus(
+        autofocus: true,
+        child: Shortcuts(
+          shortcuts: {
+            EditorShortcut.redo.activator: const RedoTextIntent(SelectionChangedCause.keyboard),
+          },
+          child: page,
+        ),
+      ),
     );
   }
 }

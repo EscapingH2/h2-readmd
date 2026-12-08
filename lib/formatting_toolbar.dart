@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'markdown_formatting.dart';
+import 'editor_shortcuts.dart';
 import 'editor_ui_theme.dart';
 import 'editor_controls.dart';
 import 'editor_menu.dart';
@@ -108,7 +109,6 @@ extension FormatPresentation on InlineFormat {
         InlineFormat.strike => '删除线',
         InlineFormat.code => '行内代码',
       };
-  String get hint => '$label  $marker文字$marker';
 }
 
 enum _Group {
@@ -215,9 +215,11 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
     bool enabled(InlineFormat f) => state.enabled & f.bit != 0;
     bool active(InlineFormat f) => state.active & f.bit != 0;
     String tip(InlineFormat f) => [
-          f.hint,
-          if (f == InlineFormat.bold) 'Ctrl+B',
-          if (f == InlineFormat.italic) 'Ctrl+I',
+          switch (f) {
+            InlineFormat.bold => EditorShortcut.bold.tip(f.label),
+            InlineFormat.italic => EditorShortcut.italic.tip(f.label),
+            _ => f.label,
+          },
           if (!enabled(f)) state.reason ?? protectedFormat,
         ].join('  ');
     const labels = [

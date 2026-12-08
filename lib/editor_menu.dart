@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'editor_shortcuts.dart';
 import 'editor_ui_theme.dart';
 import 'editor_icons.dart';
 
@@ -219,10 +220,10 @@ class _SelectionMenu extends StatelessWidget {
   final VoidCallback close;
   final bool readOnly, composing;
   static const labels = {
-    ContextMenuButtonKind.cut: '剪切',
-    ContextMenuButtonKind.copy: '复制',
-    ContextMenuButtonKind.paste: '粘贴',
-    ContextMenuButtonKind.selectAll: '全选',
+    ContextMenuButtonKind.cut: (EditorShortcut.cut, '剪切'),
+    ContextMenuButtonKind.copy: (EditorShortcut.copy, '复制'),
+    ContextMenuButtonKind.paste: (EditorShortcut.paste, '粘贴'),
+    ContextMenuButtonKind.selectAll: (EditorShortcut.selectAll, '全选'),
   };
 
   @override
@@ -245,7 +246,7 @@ class _SelectionMenu extends StatelessWidget {
                       composing && entry.key != ContextMenuButtonKind.copy
                           ? null
                           : callbacks[entry.key],
-                  label: entry.value),
+                  label: entry.value.$2, shortcut: entry.value.$1.label),
         ]))),
       ),
     );

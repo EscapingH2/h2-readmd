@@ -824,7 +824,7 @@ void main() {
       field.controller!.selection = const TextSelection.collapsed(offset: 7);
       await t.pumpAndSettle();
 
-      double checkRows(Set<String> expected, {String? checked}) {
+      double checkRows(Set<String> expected, {String? checked, bool compact = false}) {
         final faces = find.byType(EditorChoiceFace);
         final labels = <String>{};
         final starts = <double>{};
@@ -845,7 +845,8 @@ void main() {
           }
           final left = t.getTopLeft(text).dx;
           starts.add(left);
-          expect(left - t.getTopLeft(button).dx, closeTo(22, .01));
+          expect(left - bounds.left, closeTo(compact ? 14 : 22, .01));
+          if (compact) expect(bounds.right - t.getRect(text).right, closeTo(14, .01));
           final mark = find.descendant(of: item, matching: find.byWidgetPredicate(
               (w) => w is EditorIcon && w.symbol == EditorSymbol.check));
           expect(mark, face.label == checked ? findsOneWidget : findsNothing);
@@ -870,7 +871,7 @@ void main() {
       await t.tapAt(t.getTopLeft(find.byType(TextField)) + const Offset(4,8),
           buttons: 2, kind: ui.PointerDeviceKind.mouse);
       await t.pumpAndSettle();
-      final contextWidth = checkRows({'剪切','复制','粘贴','全选'});
+      final contextWidth = checkRows({'剪切','复制','粘贴','全选'}, compact: true);
       expect(contextWidth, lessThan(quoteWidth));
       expect(contextWidth, lessThan(moreWidth));
       expect(t.takeException(), isNull);

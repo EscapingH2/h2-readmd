@@ -233,6 +233,7 @@ class _SelectionMenu extends StatelessWidget {
                 entry.key == ContextMenuButtonKind.copy ||
                 entry.key == ContextMenuButtonKind.selectAll)
               EditorMenuItem(
+                  compactLeading: true,
                   onPressed:
                       composing && entry.key != ContextMenuButtonKind.copy
                           ? null
@@ -250,8 +251,9 @@ class EditorMenuItem extends StatelessWidget {
       required this.label,
       this.shortcut,
       required this.onPressed,
-      this.selected = false});
-  final bool selected;
+      this.selected = false,
+      this.compactLeading = false});
+  final bool selected, compactLeading;
   final String label;
   final String? shortcut;
   final VoidCallback? onPressed;
@@ -273,15 +275,22 @@ class EditorMenuItem extends StatelessWidget {
               onPressed!();
             },
       child: EditorChoiceFace(label,
-          shortcut: shortcut, selected: selected, enabled: onPressed != null));
+          shortcut: shortcut,
+          selected: selected,
+          compactLeading: compactLeading,
+          enabled: onPressed != null));
 }
 
 class EditorChoiceFace extends StatelessWidget {
   const EditorChoiceFace(this.label,
-      {super.key, this.shortcut, this.selected = false, this.enabled = true});
+      {super.key,
+      this.shortcut,
+      this.selected = false,
+      this.enabled = true,
+      this.compactLeading = false});
   final String label;
   final String? shortcut;
-  final bool selected, enabled;
+  final bool selected, enabled, compactLeading;
 
   @override
   Widget build(BuildContext context) {
@@ -293,7 +302,9 @@ class EditorChoiceFace extends StatelessWidget {
             height: EditorUi.target,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(
-                  width: 14,
+                  // In a text-only menu, 4 padding + 6 slot + 4 gap matches
+                  // the 14 logical pixels of trailing padding.
+                  width: compactLeading && !selected ? 6 : 14,
                   child: selected
                       ? IconTheme(
                           data: IconThemeData(color: color),

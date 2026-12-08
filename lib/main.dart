@@ -19,6 +19,8 @@ import 'document_find.dart';
 import 'document_history.dart';
 import 'find_preview.dart';
 import 'task_list.dart';
+import 'preview_ordered_item.dart';
+import 'document_link.dart';
 import 'formatting_toolbar.dart';
 import 'markdown_formatting.dart';
 
@@ -802,12 +804,13 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   }
 
   Future<void> _openLink(String url, String title) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || !{'http', 'https'}.contains(uri.scheme)) return;
     try {
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        throw StateError('无法打开链接');
-      }
+      await openDocumentLink(url, _path,
+        (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+    } on PlatformException catch (error) {
+      _error(error.message ?? error.code);
+    } on FormatException catch (error) {
+      _error(error.message);
     } catch (error) {
       _error(error);
     }
@@ -985,7 +988,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                               borderWidth: 0,
                               borderColor: Colors.transparent,
                               borderRadius: const Radius.circular(4),
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              // The renderer expands the painted rect, not the layout.
+                              padding: const EdgeInsets.symmetric(vertical: 1),
                             ),
                             table: TableStyle(
                               borderColor: Theme.of(context).colorScheme.outlineVariant,
@@ -996,6 +1000,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                           )
                         : null,
                     onLinkTap: _openLink,
+                    orderedListBuilder: Platform.isWindows
+                        ? (_, number, child, config) => PreviewOrderedItem(number, child, config)
+                        : null,
                     checkboxBuilder: buildTaskCheckbox,
                     unOrderedListBuilder: buildTaskAwareListItem,
                   ),

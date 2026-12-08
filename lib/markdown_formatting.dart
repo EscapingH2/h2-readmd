@@ -619,6 +619,24 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
       right = math.max(right, t.end);
     }
   }
+  // Include the neighbouring delimiter pair when it touches this edit.
+  // Extend to its outer envelope so nested tags are re-emitted in full.
+  final adjacent = <_Tag>{};
+  if (!remove && format != InlineFormat.code) {
+    for (final index in [first - 1, last + 1]) {
+      if (index < 0 || index >= atoms.length) continue;
+      final tags = atoms[index].tags;
+      for (final tag in tags) {
+        if (tag.format == format && (tag.end == lo || tag.start == hi)) {
+          adjacent.add(tag);
+          for (final t in tags) {
+            left = math.min(left, t.start);
+            right = math.max(right, t.end);
+          }
+        }
+      }
+    }
+  }
   final from = atoms.indexWhere((a) => a.end > left);
   final to = atoms.lastIndexWhere((a) => a.start < right);
   final original = line.text;
@@ -639,7 +657,10 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
         // Join adjacent parts of a target run crossed by this selection.
         for (var j = 0; j < tags.length; j++) {
           final t = tags[j];
-          if (t.format == format && t.start < hi && t.end > lo) tags[j] = added;
+          if (t.format == format &&
+              (adjacent.contains(t) || t.start < hi && t.end > lo)) {
+            tags[j] = added;
+          }
         }
       }
       stacks.add(tags);

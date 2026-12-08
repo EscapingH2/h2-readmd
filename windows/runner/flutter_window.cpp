@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 #include "close_trace.h"
+#include "document_links.h"
 
 #include <optional>
 #include <cstdio>
@@ -166,6 +167,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  RegisterDocumentLinks(flutter_controller_->engine()->messenger(), GetHandle());
   theme_channel_ = std::make_unique<ThemeChannel>(flutter_controller_->engine()->messenger());
   storage_channel_ = std::make_unique<StorageChannel>(flutter_controller_->engine()->messenger(), GetHandle());
   input_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(

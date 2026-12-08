@@ -68,6 +68,73 @@ void main() {
     await t.pumpAndSettle();
   }
 
+
+  testWidgets('Ordered body columns align at each nesting level and inline chip ranges match glyphs', (t) async {
+    const source = '甲`code42`。`123`、中文\n\n8. eight\n9. nine\n10. ten\n    1. inner one\n    10. inner ten\n100. hundred';
+    await startApp(t, const MarkdownApp(initialText: source));
+    RenderParagraph paragraph(String label) => t.renderObject<RenderParagraph>(
+      find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith(label)).first);
+    double x(String label) {
+      final p = paragraph(label);
+      return p.localToGlobal(p.getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 1)).first.toRect().topLeft).dx;
+    }
+    for (final s in ['nine', 'ten', 'hundred']) {
+      expect(x(s), closeTo(x('eight'), .1), reason: s);
+    }
+    expect(x('inner one'), greaterThan(x('eight')));
+    expect(x('inner one'), closeTo(x('inner ten'), .1));
+    final para = paragraph('甲code42。');
+    expect(para.text.toPlainText(), '甲code42。123、中文');
+    final runs = collectInlineCodeRuns(para.text);
+    expect(runs.map((r) => (r.start,r.end)), [(1,7),(8,11)]);
+    for (final run in runs) {
+      expect(run.style.padding!.horizontal, 0);
+    }
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, source);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Wrapped inline code keeps selectable text and locates its find result', (t) async {
+    const body = 'alpha beta gamma delta epsilon zeta omega';
+    const source = '前缀`$body`后缀';
+    await startApp(t, const MarkdownApp(initialText: source));
+    await t.binding.setSurfaceSize(const Size(396, 450));
+    await t.pumpAndSettle();
+    final rich = find.byWidgetPredicate((w) => w is RichText &&
+        w.text.toPlainText() == '前缀$body后缀');
+    final paragraph = t.renderObject<RenderParagraph>(rich);
+    final run = collectInlineCodeRuns(paragraph.text).single;
+    final bounds = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: run.start, extentOffset: run.end));
+    expect(bounds.map((box) => box.top).toSet().length, greaterThan(1));
+    final editor = t.widget<TextField>(find.byType(TextField));
+    editor.focusNode!.requestFocus();
+    final start = source.indexOf('omega');
+    editor.controller!.selection = TextSelection(baseOffset: start, extentOffset: start + 5);
+    await ctrl(t, LogicalKeyboardKey.keyF);
+    expect(find.text('1/1'), findsOneWidget);
+    final overlay = find.byWidgetPredicate((w) => w is CustomPaint && w.foregroundPainter is PreviewFindPainter);
+    final highlight = (t.widget<CustomPaint>(overlay).foregroundPainter! as PreviewFindPainter).currentGlyphBox()!;
+    final p = t.renderObject<RenderParagraph>(rich);
+    final offset = p.text.toPlainText().indexOf('omega');
+    final glyph = p.getBoxesForSelection(TextSelection(baseOffset: offset, extentOffset: offset + 1)).first;
+    expect(highlight.shift(t.getTopLeft(overlay)).contains(p.localToGlobal(glyph.toRect().center)), isTrue);
+  }, skip: !Platform.isWindows);
+  testWidgets('Touching bold uses a single reversible edit and retains the source selection', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '这是**加粗文字**'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    field.focusNode!.requestFocus();
+    final c = field.controller!;
+    c.selection = const TextSelection(baseOffset: 2, extentOffset: 1);
+    final before = c.value;
+    await ctrl(t, LogicalKeyboardKey.keyB);
+    final after = c.value;
+    expect(after.text, '这**是加粗文字**');
+    expect(after.selection.textInside(after.text), '是');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.value, before);
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(c.value, after);
+  }, skip: !Platform.isWindows);
   testWidgets('Section commands retain focus, undo as one step and respect IME and preview', (t) async {
     await startApp(t, const MarkdownApp(initialText: 'first\nsecond'));
     final field = t.widget<TextField>(find.byType(TextField));

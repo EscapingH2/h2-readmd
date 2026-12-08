@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "document_store.cpp"
+  "document_links.cpp"
   "storage_channel.cpp"
   "theme_channel.cpp"
   "main.cpp"
@@ -40,7 +41,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
-target_link_libraries(${BINARY_NAME} PRIVATE dwmapi bcrypt ole32)
+target_link_libraries(${BINARY_NAME} PRIVATE dwmapi bcrypt ole32 shell32 shlwapi)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

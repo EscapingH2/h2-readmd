@@ -42,6 +42,25 @@ void main() {
     expect(
         engine.apply(select('_甲_ 和 **乙**', '乙'), italic).text, '_甲_ 和 ***乙***');
   });
+
+  test('Touching emphasis merges on either side without changing unselected styles', () {
+    final engine = MarkdownFormatting();
+    for (final format in [bold, italic, InlineFormat.strike]) {
+      final m = format.marker;
+      for (final source in ['是$m甲$m', '$m甲$m是', '$m乙$m是$m甲$m']) {
+        final input = select(source, '是', reverse: true);
+        final result = engine.apply(input, format);
+        expect(result.text, '$m${source.replaceAll(m, '')}$m');
+        expect(result.selection.textInside(result.text), '是');
+        expect(result.selection.baseOffset, greaterThan(result.selection.extentOffset));
+        expect(engine.apply(result, format).text, source);
+      }
+    }
+    expect(engine.apply(select('这是**加*粗*文字**', '是'), bold).text,
+        '这**是加*粗*文字**');
+    final unsafe = select('这是**粗体**', '是*');
+    expect(() => engine.apply(unsafe, bold), throwsA(isA<FormatUnavailable>()));
+  });
   test('Empty pairs toggle only at the original insertion point', () {
     final engine = MarkdownFormatting();
     final v = caret('', 0);

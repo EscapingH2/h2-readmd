@@ -107,22 +107,11 @@ class _EditorMenuState extends State<EditorMenu>
 
   Widget _overlay(BuildContext context, RawMenuOverlayInfo info) {
     final panel = _MenuSurface(
-      child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-            SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
-            SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
-          },
-          child: FocusScope(
-              node: scope,
-              child: IntrinsicWidth(
-                child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(4),
-                    child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: entries)),
-              ))),
+      child: Shortcuts(shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
+      }, child: FocusScope(node: scope, child: _MenuList(entries))),
     );
     return CustomSingleChildLayout(
       delegate: _PanelPosition(info.anchorRect),
@@ -144,6 +133,23 @@ class _EditorMenuState extends State<EditorMenu>
               child: TextFieldTapRegion(child: panel))),
     );
   }
+}
+
+// Measure the widest complete row, then give every row the same width.
+class _MenuList extends StatelessWidget {
+  const _MenuList(this.entries);
+  final List<Widget> entries;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicWidth(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: entries),
+        ),
+      );
 }
 
 class _MenuSurface extends StatelessWidget {
@@ -221,21 +227,18 @@ class _SelectionMenu extends StatelessWidget {
         onTapOutside: (_) => close(),
         child: TextFieldTapRegion(
             child: _MenuSurface(
-                child: SingleChildScrollView(
-          padding: const EdgeInsets.all(4),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final entry in labels.entries)
-              if (!readOnly ||
-                  entry.key == ContextMenuButtonKind.copy ||
-                  entry.key == ContextMenuButtonKind.selectAll)
-                EditorMenuItem(
-                    onPressed:
-                        composing && entry.key != ContextMenuButtonKind.copy
-                            ? null
-                            : callbacks[entry.key],
-                    label: entry.value),
-          ]),
-        ))),
+                child: _MenuList([
+          for (final entry in labels.entries)
+            if (!readOnly ||
+                entry.key == ContextMenuButtonKind.copy ||
+                entry.key == ContextMenuButtonKind.selectAll)
+              EditorMenuItem(
+                  onPressed:
+                      composing && entry.key != ContextMenuButtonKind.copy
+                          ? null
+                          : callbacks[entry.key],
+                  label: entry.value),
+        ]))),
       ),
     );
   }
@@ -245,10 +248,12 @@ class EditorMenuItem extends StatelessWidget {
   const EditorMenuItem(
       {super.key,
       required this.label,
+      this.shortcut,
       required this.onPressed,
       this.selected = false});
   final bool selected;
   final String label;
+  final String? shortcut;
   final VoidCallback? onPressed;
 
   @override
@@ -256,12 +261,11 @@ class EditorMenuItem extends StatelessWidget {
       style: EditorUi.button(context, selected: selected).copyWith(
           visualDensity: VisualDensity.standard,
           alignment: Alignment.centerLeft,
-          minimumSize:
-              const WidgetStatePropertyAll(Size(104, EditorUi.menuItem)),
+          minimumSize: const WidgetStatePropertyAll(Size(0, EditorUi.menuItem)),
           maximumSize: const WidgetStatePropertyAll(
               Size(double.infinity, EditorUi.menuItem)),
           padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 4))),
+              EdgeInsets.only(left: 4, right: 14))),
       onPressed: onPressed == null
           ? null
           : () {
@@ -269,13 +273,14 @@ class EditorMenuItem extends StatelessWidget {
               onPressed!();
             },
       child: EditorChoiceFace(label,
-          selected: selected, enabled: onPressed != null));
+          shortcut: shortcut, selected: selected, enabled: onPressed != null));
 }
 
 class EditorChoiceFace extends StatelessWidget {
   const EditorChoiceFace(this.label,
-      {super.key, this.selected = false, this.enabled = true});
+      {super.key, this.shortcut, this.selected = false, this.enabled = true});
   final String label;
+  final String? shortcut;
   final bool selected, enabled;
 
   @override
@@ -295,9 +300,20 @@ class EditorChoiceFace extends StatelessWidget {
                           child: const EditorIcon(EditorSymbol.check, size: 14))
                       : null),
               const SizedBox(width: 4),
-              Flexible(
-                  child:
-                      Text(label, style: TextStyle(color: color, fontSize: 13)))
+              Expanded(
+                  child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: color, fontSize: 13)))),
+              if (shortcut != null) ...[
+                const SizedBox(width: 16),
+                Text(shortcut!,
+                    style: TextStyle(
+                        color: enabled ? scheme.onSurfaceVariant : color,
+                        fontSize: 13)),
+              ],
             ])));
   }
 }

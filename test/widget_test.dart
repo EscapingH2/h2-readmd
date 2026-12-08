@@ -476,7 +476,7 @@ void main() {
       await startApp(tester, MarkdownApp(initialText: '$marker\r\n$body'));
       await tester.tap(find.byTooltip('更多'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查找  Ctrl+F'));
+      await tester.tap(find.text('查找'));
       await tester.pumpAndSettle();
       final query = find.widgetWithText(TextField, '查找内容');
       final paragraph = tester.renderObject<RenderParagraph>(find.descendant(
@@ -513,7 +513,7 @@ void main() {
     await startApp(tester, MarkdownApp(initialText: source));
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查找  Ctrl+F'));
+    await tester.tap(find.text('查找'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, '查找内容'), 'amp');
     await tester.pumpAndSettle();
@@ -645,7 +645,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('更多'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查找  Ctrl+F'));
+      await tester.tap(find.text('查找'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, '查找内容'), 'A A');
       await tester.pumpAndSettle();
@@ -693,7 +693,7 @@ void main() {
     final preview = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查找  Ctrl+F'));
+    await tester.tap(find.text('查找'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, '查找内容'), '海岸');
     await tester.pumpAndSettle();
@@ -824,16 +824,25 @@ void main() {
       field.controller!.selection = const TextSelection.collapsed(offset: 7);
       await t.pumpAndSettle();
 
-      void checkRows(Set<String> expected, {String? checked}) {
+      double checkRows(Set<String> expected, {String? checked}) {
         final faces = find.byType(EditorChoiceFace);
         final labels = <String>{};
         final starts = <double>{};
+        final widths = <double>{};
         for (final e in faces.evaluate()) {
           final face = e.widget as EditorChoiceFace;
           labels.add(face.label);
           final item = find.byWidget(face);
           final button = find.ancestor(of: item, matching: find.byType(TextButton));
           final text = find.descendant(of: item, matching: find.text(face.label));
+          final bounds = t.getRect(button);
+          widths.add(bounds.width);
+          final trailing = face.shortcut == null ? text : find.descendant(of: item, matching: find.text(face.shortcut!));
+          expect(bounds.right - t.getRect(trailing).right, greaterThanOrEqualTo(13.99));
+          if (face.shortcut != null) {
+            expect(bounds.right - t.getRect(trailing).right, closeTo(14, .01));
+            expect(t.getRect(trailing).left - t.getRect(text).right, greaterThanOrEqualTo(15.99));
+          }
           final left = t.getTopLeft(text).dx;
           starts.add(left);
           expect(left - t.getTopLeft(button).dx, closeTo(22, .01));
@@ -843,6 +852,7 @@ void main() {
         }
         expect(labels, expected);
         expect(starts.length, 1);
+        return widths.single;
       }
 
       Future<void> open(String tip) async {
@@ -850,17 +860,19 @@ void main() {
         await t.pumpAndSettle();
       }
       await open('更多');
-      checkRows({'新建','打开','另存为','查找  Ctrl+F','替换  Ctrl+H','跟随系统','浅色','深色','恢复默认布局'}, checked: '跟随系统');
+      final moreWidth = checkRows({'新建','打开','另存为','查找','替换','跟随系统','浅色','深色','恢复默认布局'}, checked: '跟随系统');
       await open('段落样式');
       checkRows({'正文',for (var i = 1; i <= 6; i++) '标题$i'}, checked: '正文');
       await open('任务状态');
       checkRows({'设为未完成','设为已完成','切换完成状态'}, checked: '设为已完成');
       await open('引用选项');
-      checkRows({'减少一级引用','取消全部引用'});
+      final quoteWidth = checkRows({'减少一级引用','取消全部引用'});
       await t.tapAt(t.getTopLeft(find.byType(TextField)) + const Offset(4,8),
           buttons: 2, kind: ui.PointerDeviceKind.mouse);
       await t.pumpAndSettle();
-      checkRows({'剪切','复制','粘贴','全选'});
+      final contextWidth = checkRows({'剪切','复制','粘贴','全选'});
+      expect(contextWidth, lessThan(quoteWidth));
+      expect(contextWidth, lessThan(moreWidth));
       expect(t.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
   }
@@ -1328,7 +1340,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查找  Ctrl+F'));
+    await tester.tap(find.text('查找'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, '查找内容'), '目标');
     await tester.pumpAndSettle();

@@ -1034,8 +1034,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       EditorMenuItem(onPressed: _newFile, label: '新建'),
       EditorMenuItem(onPressed: _open, label: '打开'),
       EditorMenuItem(onPressed: _busy ? null : () => _save(saveAs: true), label: '另存为'),
-      EditorMenuItem(onPressed: () => _openFind(false), label: '查找  Ctrl+F'),
-      EditorMenuItem(onPressed: () => _openFind(true), label: '替换  Ctrl+H'),
+      EditorMenuItem(onPressed: () => _openFind(false), label: '查找', shortcut: 'Ctrl+F'),
+      EditorMenuItem(onPressed: () => _openFind(true), label: '替换', shortcut: 'Ctrl+H'),
       const Divider(height: 8),
       for (final mode in ThemeMode.values)
         _themeChoice(mode, menuItem: true),

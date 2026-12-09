@@ -254,7 +254,7 @@ void main() {
     await startApp(t, const MarkdownApp(initialText: source));
     await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();
-    expect(find.byTooltip('图片无法加载，请检查路径或文件格式'), findsOneWidget);
+    expect(find.byTooltip('图片无法加载'), findsOneWidget);
     String? copied;
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gpt_markdown/custom_widgets/svg_image.dart';
 
+import 'preview_image_placeholder.dart';
+
 /// Translate the current user's manual Windows proxy settings for dart:io.
 /// Resolve per URI so redirects also respect local and configured exceptions.
 String imageProxy(Uri uri, String servers, String bypass) {
@@ -97,10 +99,7 @@ class _NetworkPreviewImageState extends State<NetworkPreviewImage> {
         future: _bytes,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, semanticsLabel: '正在加载图片'));
+            return const PreviewImagePlaceholder.loading();
           }
           final bytes = snapshot.data;
           if (bytes == null || bytes.isEmpty) return widget.failed;
@@ -115,6 +114,7 @@ class _NetworkPreviewImageState extends State<NetworkPreviewImage> {
               width: widget.width,
               height: widget.height,
               fit: BoxFit.contain,
+              frameBuilder: PreviewImagePlaceholder.frame,
               errorBuilder: (_, __, ___) => widget.failed);
         },
       );

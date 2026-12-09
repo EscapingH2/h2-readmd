@@ -14,6 +14,7 @@ enum EditorSymbol {
   insertGroup('square-plus-corner'),
   link('link'),
   image('image'),
+  imageOff('image-off'),
   table('table-2'),
   folder('folder-open'),
   save('save'),

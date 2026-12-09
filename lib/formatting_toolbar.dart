@@ -89,6 +89,13 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
         : _disabled;
   }
 
+  LinkTarget linkTarget(FormatTarget captured) {
+    if (!_visibleEditor || captured != target) {
+      throw const FormatUnavailable('正文或选区已改变。');
+    }
+    return _format.linkTarget(captured.value);
+  }
+
   TextEditingValue? execute(FormatCommand f, FormatTarget captured) {
     if (!_visibleEditor || captured != target) return null;
     return _format.apply(captured.value, f);
@@ -115,7 +122,8 @@ enum _Group {
   text(EditorSymbol.textGroup, '文字格式', 4 * EditorUi.target),
   paragraph(EditorSymbol.paragraphGroup, '段落格式',
       headingWidth + 4 * EditorUi.target + 2 * EditorSplitButton.arrowWidth),
-  block(EditorSymbol.blockGroup, '区块格式', 2 * EditorUi.target);
+  block(EditorSymbol.blockGroup, '区块格式', 2 * EditorUi.target),
+  insert(EditorSymbol.insertGroup, '插入', 3 * EditorUi.target);
 
   const _Group(this.icon, this.tip, this.width);
   static const headingWidth = 78.0;
@@ -126,7 +134,11 @@ enum _Group {
 
 class FormattingToolbar extends StatefulWidget {
   const FormattingToolbar(
-      {super.key, required this.session, required this.onCommand});
+      {super.key,
+      required this.session,
+      required this.onLink,
+      required this.onCommand});
+  final ValueChanged<FormatTarget> onLink;
   final FormattingSession session;
   final void Function(FormatCommand, FormatTarget) onCommand;
 
@@ -149,8 +161,9 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
           onPointerCancel: (_) => _pressed = null,
           onPointerUp: (_) => scheduleMicrotask(() => _pressed = null),
           child: LayoutBuilder(builder: (context, box) {
-            var needed = _Group.values
-                .fold<double>(2 * EditorUi.groupGap, (n, g) => n + g.width);
+            var needed = _Group.values.fold<double>(
+                (_Group.values.length - 1) * EditorUi.groupGap,
+                (n, g) => n + g.width);
             final collapsed = <_Group>{};
             for (final g in _Group.values.reversed) {
               if (needed <= box.maxWidth) break;
@@ -366,6 +379,13 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
               height: EditorUi.target),
         );
 
+    Widget insertButton(EditorSymbol icon, String tooltip,
+            [VoidCallback? action]) =>
+        SizedBox.square(
+            dimension: EditorUi.target,
+            child: EditorAction(
+                tip: tooltip, onPressed: action, child: EditorIcon(icon)));
+
     final rows = switch (group) {
       _Group.text => [
           [inlineButton(InlineFormat.bold), inlineButton(InlineFormat.italic)],
@@ -383,6 +403,22 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             splitButton(
                 BlockFormat.quote, EditorSymbol.quote, '引用选项', quoteActions)
           ],
+        ],
+      _Group.insert => [
+          [
+            insertButton(
+                EditorSymbol.link,
+                EditorShortcut.link.tip('插入超链接'),
+                !toolbar.sectionEnabled
+                    ? null
+                    : () {
+                        final target = captured ?? _takeTarget();
+                        closePanel?.call();
+                        widget.onLink(target);
+                      }),
+            insertButton(EditorSymbol.image, '插入图片（待开发）'),
+            insertButton(EditorSymbol.table, '插入表格（待开发）'),
+          ]
         ],
       _Group.block => [
           [

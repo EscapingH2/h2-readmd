@@ -174,3 +174,24 @@ PopupMenuItem<T> editorChoice<T>(T value, Widget face, {bool enabled = true}) =>
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: face,
     );
+
+InputDecoration editorInputDecoration(BuildContext context, String hint) {
+  final colors = Theme.of(context).colorScheme;
+  final border = OutlineInputBorder(
+      borderRadius: EditorUi.radius,
+      borderSide: BorderSide(color: colors.outlineVariant));
+  final focusedBorder = border.copyWith(
+      borderSide: BorderSide(
+          width: 1.5,
+          color: Color.alphaBlend(colors.onSurfaceVariant.withValues(alpha: .5),
+              colors.outlineVariant)));
+  return InputDecoration(
+      isDense: true,
+      filled: true,
+      fillColor: colors.surface,
+      border: border,
+      enabledBorder: border,
+      focusedBorder: focusedBorder,
+      hintText: hint,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8));
+}

@@ -23,6 +23,7 @@ import 'task_list.dart';
 import 'preview_ordered_item.dart';
 import 'preview_inline_code.dart';
 import 'document_link.dart';
+import 'link_dialog.dart';
 import 'formatting_toolbar.dart';
 import 'markdown_formatting.dart';
 
@@ -234,6 +235,40 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   final _previewKey = GlobalKey();
   late final DocumentHistory _documentUndo;
   late final FormattingSession _formatting;
+
+  Future<String?> _pickLinkFile() async {
+    final picked = await _files.pickFiles();
+    return picked == null || picked.isEmpty ? null : picked.first.fileSystemPath;
+  }
+
+  Future<void> _insertLink(FormatTarget captured) async {
+    if (_handlingExit || _exitCommitted || _view == ViewMode.preview ||
+        _queryFocus.hasFocus || _replacementFocus.hasFocus ||
+        !captured.value.composing.isCollapsed) {
+      return;
+    }
+    try {
+      final target = _formatting.linkTarget(captured);
+      final document = _path;
+      final link = await showDialog<String>(
+        context: context,
+        builder: (_) => LinkDialog(target: target, document: document, pickFile: _pickLinkFile),
+      );
+      if (!mounted || _handlingExit || _exitCommitted || _view == ViewMode.preview) return;
+      if (captured != _formatting.target || document != _path) {
+        if (link != null) throw const FormatUnavailable('正文、选区或路径已改变，请重新插入。');
+        return;
+      }
+      _editorFocus.requestFocus();
+      if (link == null || target.range.textInside(captured.value.text) == link) return;
+      _documentUndo.replace(TextEditingValue(
+        text: captured.value.text.replaceRange(target.range.start, target.range.end, link),
+        selection: TextSelection.collapsed(offset: target.range.start + link.length),
+      ));
+    } on FormatUnavailable catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.reason)));
+    }
+  }
 
   void _format(FormatCommand command, FormatTarget target) {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview) return;
@@ -903,6 +938,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
           !_controller.value.composing.isCollapsed) {
         return KeyEventResult.ignored;
       }
+      if (event.logicalKey == EditorShortcut.link.key) {
+        if (event is KeyDownEvent) _insertLink(_formatting.target);
+        return KeyEventResult.handled;
+      }
       final command = switch (event.logicalKey) {
         LogicalKeyboardKey.keyB => InlineFormat.bold,
         LogicalKeyboardKey.keyI => InlineFormat.italic,
@@ -1115,7 +1154,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             ])),
             _toolbarMore(),
             const SizedBox(width: EditorUi.regionGap),
-            Expanded(child: FormattingToolbar(session: _formatting, onCommand: _format)),
+            Expanded(child: FormattingToolbar(session: _formatting, onLink: _insertLink, onCommand: _format)),
             const SizedBox(width: EditorUi.regionGap),
             _viewControl(ViewMode.both, '分栏', EditorSymbol.columns),
             _viewControl(ViewMode.editor, '编辑', EditorSymbol.edit),
@@ -1187,10 +1226,6 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Widget _findPanel() {
     final colors = Theme.of(context).colorScheme;
     final enabled = _find.current != null;
-    final border = OutlineInputBorder(
-      borderRadius: EditorUi.radius, borderSide: BorderSide(color: colors.outlineVariant));
-    final focusedBorder = border.copyWith(borderSide: BorderSide(width: 1.5,
-      color: Color.alphaBlend(colors.onSurfaceVariant.withValues(alpha: .5), colors.outlineVariant)));
     final buttonStyle = EditorUi.button(context).copyWith(
       padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:8)));
     Widget field(bool replace) => TextField(
@@ -1199,16 +1234,13 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       controller: replace ? _replacement : _query,
       focusNode: replace ? _replacementFocus : _queryFocus,
       onChanged: replace ? null : (_) => _refreshFind(anchor: 0),
-      decoration: InputDecoration(isDense: true, filled: true, fillColor: colors.surface,
-        border: border, enabledBorder: border, focusedBorder: focusedBorder,
-        hintText: replace ? '替换为' : '查找内容',
-        contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8)),
+      decoration: editorInputDecoration(context, replace ? '替换为' : '查找内容'),
     );
     Widget button(String tip, Widget icon, VoidCallback? action, {bool? selected})  =>
         EditorAction(tip:tip,selected:selected ?? false,onPressed:action,child:icon);
-    final actions = Wrap(spacing: 2, alignment: WrapAlignment.end,
+    final actions = Wrap(alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center, children: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
+      Padding(padding: const EdgeInsets.only(right: 4),
         child: Text('${_find.index + 1}/${_find.hits.length}',
           style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant))),
       button('区分大小写', const Text('Aa', style: TextStyle(fontSize: 14)),
@@ -1217,19 +1249,28 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       button('下一个', const EditorIcon(EditorSymbol.down,size:20), enabled ? () => _moveFind(1) : null),
       button('关闭查找', const EditorIcon(EditorSymbol.close), _closeFind),
     ]);
-    final replaceActions = Wrap(spacing: 2, alignment: WrapAlignment.end, children: [
+    final replaceActions = Wrap(children: [
       TextButton(style: buttonStyle, onPressed: enabled ? () => _replaceFind(false) : null, child: const Text('替换')),
       TextButton(style: buttonStyle, onPressed: enabled ? () => _replaceFind(true) : null, child: const Text('全部替换')),
     ]);
     return Material(elevation: 3, color: colors.surfaceContainerLow,
       shape: Theme.of(context).popupMenuTheme.shape,
       child: Padding(padding: const EdgeInsets.all(6), child: LayoutBuilder(builder: (_, box) {
-        Widget row(Widget input, Widget controls) => box.maxWidth < 320
-            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                input, const SizedBox(height: 4), Align(alignment: Alignment.centerRight, child: controls)])
-            : Row(children: [Expanded(child: input), const SizedBox(width: 6),
-                SizedBox(width: box.maxWidth * .52,
-                  child: Align(alignment: Alignment.centerRight, child: controls))]);
+        final rows = [(field(false), actions), if (_replaceMode) (field(true), replaceActions)];
+        final content = box.maxWidth < 320
+            ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 4, children: [for (final row in rows) ...[
+                  row.$1, Align(alignment: Alignment.centerRight, child: row.$2),
+                ]])
+            : Table(
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                columnWidths: const {1: IntrinsicColumnWidth()},
+                children: [for (final row in rows) TableRow(children: [
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: row.$1),
+                  ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth - 150),
+                    child: Padding(padding: const EdgeInsets.only(left: 4), child: row.$2)),
+                ])],
+              );
         return Focus(onKeyEvent: (_, event) {
           if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
           final value = (_replacementFocus.hasFocus ? _replacement : _query).value;
@@ -1241,10 +1282,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             _moveFind(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
           } else { return KeyEventResult.ignored; }
           return KeyEventResult.handled;
-        }, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          row(field(false), actions),
-          if (_replaceMode) ...[const SizedBox(height: 4), row(field(true), replaceActions)],
-        ]));
+        }, child: content);
       })));
   }
 

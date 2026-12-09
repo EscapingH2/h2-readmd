@@ -6,10 +6,10 @@ abstract final class EditorUi {
       groupGap = 6.0,
       regionGap = 8.0,
       toolbarInset = 8.0;
-  // Four file/history actions, three view actions and three collapsed groups.
+  // Four file/history actions, three view actions and four collapsed groups.
   static const minimumToolbarWidth = 7 * target +
-      3 * groupTrigger +
-      2 * groupGap +
+      4 * groupTrigger +
+      3 * groupGap +
       2 * regionGap +
       2 * toolbarInset;
   static const radius = BorderRadius.all(Radius.circular(6));

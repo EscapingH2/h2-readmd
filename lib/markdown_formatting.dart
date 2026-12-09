@@ -128,7 +128,7 @@ class _InlineLine {
   final String text;
   final atoms = <_Atom>[];
   int pos = 0;
-  static final _link = RegExp(r'!?\[[^\[\]\\]*\]\([^()\n]*\)');
+  static final _link = RegExp(r'!?\[(?:\\.|[^\[\]\\])*\]\((?:[^()\n]|\([^()\n]*\))*\)');
   void consume(String value) {
     if (!text.startsWith(value, pos)) throw _ambiguous;
     pos += value.length;
@@ -769,4 +769,48 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
     }
   }
   throw _ambiguous;
+}
+
+typedef LinkTarget = ({TextRange range, String label, String? address});
+
+extension LinkFormatting on MarkdownFormatting {
+  LinkTarget linkTarget(TextEditingValue value) {
+    _validate(value);
+    final s = value.selection;
+    if (s.textInside(value.text).contains(RegExp(r'[\r\n]'))) {
+      throw const FormatUnavailable('请在同一行内插入超链接。');
+    }
+    final row = _row(_lineAt(s.start));
+    if (row.blocked || s.start < row.body || s.end > row.body + row.content.length) {
+      throw _protected;
+    }
+    final line = _parse(row.content);
+    final lo = s.start - row.body, hi = s.end - row.body;
+    for (final atom in line.atoms.where((a) => a.opaque)) {
+      if (hi <= atom.start || lo >= atom.end) continue;
+      if (!s.isCollapsed && (lo != atom.start || hi != atom.end)) throw _ambiguous;
+      final nodes = parseInline(atom.raw, true);
+      if (nodes.length != 1 || nodes.first is! MdLink) throw _protected;
+      final link = nodes.first as MdLink;
+      if (link.title != null || link.children.any((n) => n is! MdText)) throw _ambiguous;
+      return (range: TextRange(start: row.body + atom.start, end: row.body + atom.end),
+          label: link.children.cast<MdText>().map((n) => n.text).join(), address: link.url);
+    }
+    final selected = line.selected(lo, hi);
+    final tags = line.at(lo);
+    if (tags.any((t) => t.format == InlineFormat.code) ||
+        selected.any((a) => a.tags.length != tags.length || !a.tags.every(tags.contains)) ||
+        line.at(hi).length != tags.length ||
+        (lo > 0 && (line.text[lo - 1] == '!' || line.text[lo - 1] == '\\'))) {
+      throw _ambiguous;
+    }
+    // Check both boundaries in context. A backslash, unmatched bracket or
+    // emphasis delimiter must not swallow the new link or turn it into an image.
+    const probe = '[link](target)';
+    final candidate = _parse(line.text.replaceRange(lo, hi, probe));
+    if (!candidate.atoms.any((a) => a.start == lo && a.opaque && a.raw == probe)) {
+      throw _ambiguous;
+    }
+    return (range: TextRange(start: s.start, end: s.end), label: s.textInside(value.text), address: null);
+  }
 }

@@ -15,6 +15,7 @@ enum EditorShortcut {
   selectAll(LogicalKeyboardKey.keyA),
   find(LogicalKeyboardKey.keyF),
   replace(LogicalKeyboardKey.keyH),
+  link(LogicalKeyboardKey.keyK),
   bold(LogicalKeyboardKey.keyB),
   italic(LogicalKeyboardKey.keyI);
 

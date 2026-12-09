@@ -954,6 +954,89 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Hyperlink shortcut edits, cancels and undoes a reverse selection', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '前文字后'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final doc = field.controller!;
+    field.focusNode!.requestFocus();
+    doc.selection = const TextSelection(baseOffset: 3, extentOffset: 1);
+    await t.pumpAndSettle();
+    final original = doc.value;
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    expect(find.text('插入超链接'), findsOneWidget);
+    expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(doc.value, original);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await t.tap(find.byTooltip('插入超链接 (Ctrl+K)'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'https://example.org/a(b)');
+    await t.tap(find.text('插入'));
+    await t.pumpAndSettle();
+    expect(doc.text, '前[文字](https://example.org/a%28b%29)后');
+    final inserted = doc.value;
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(doc.value, original);
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(doc.value, inserted);
+    doc.selection = const TextSelection.collapsed(offset: 4);
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    expect(find.text('编辑超链接'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, 'https://example.org/new');
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+    expect(doc.text, '前[文字](https://example.org/new)后');
+    doc.selection = TextSelection(baseOffset: 1, extentOffset: doc.text.length - 1);
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    expect(find.text('编辑超链接'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    doc.value = doc.value.copyWith(composing: const TextRange(start: 1, end: 2));
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    expect(find.byType(Dialog), findsNothing);
+    doc.clearComposing();
+    await ctrl(t, LogicalKeyboardKey.keyF);
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    expect(find.byType(Dialog), findsNothing);
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    expect(find.byType(Dialog), findsNothing);
+    expect(t.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '插入超链接 (Ctrl+K)')).onPressed, isNull);
+  }, skip: !Platform.isWindows);
+
+  for (final brightness in Brightness.values) {
+    testWidgets('Insert panel and find controls fit 440x250 in $brightness', (t) async {
+      t.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+      await startApp(t, const MarkdownApp());
+      await t.binding.setSurfaceSize(const Size(440,250));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('插入'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('插入图片（待开发）'), findsOneWidget);
+      expect(find.byTooltip('插入表格（待开发）'), findsOneWidget);
+      await t.tap(find.byTooltip('插入超链接 (Ctrl+K)'));
+      await t.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      await t.enterText(find.byType(TextField).last, 'https://example.com');
+      await t.tap(find.text('插入'));
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '[https://example.com](https://example.com)');
+      for (final key in [LogicalKeyboardKey.keyF, LogicalKeyboardKey.keyH]) {
+        await ctrl(t, key);
+        for (final hint in ['查找内容', if (key == LogicalKeyboardKey.keyH) '替换为']) {
+          expect(t.getSize(find.widgetWithText(TextField, hint)).width, greaterThanOrEqualTo(180));
+        }
+        expect(t.getRect(find.byTooltip('关闭查找')).right, lessThan(440));
+        expect(t.getCenter(find.byTooltip('关闭查找')).dy,
+            closeTo(t.getCenter(find.byTooltip('区分大小写')).dy, .5));
+      }
+      expect(t.takeException(), isNull);
+    }, skip: !Platform.isWindows);
+  }
+
   testWidgets('Window shortcuts use the active route and preserve the draft on cancel', (t) async {
     const storage = MethodChannel('h2readmd/storage');
     final calls = <String>[];
@@ -1053,7 +1136,8 @@ void main() {
 
   testWidgets('Window shortcut hints fit the minimum width in both themes', (t) async {
     await startApp(t, const MarkdownApp());
-    await t.binding.setSurfaceSize(const Size(396, 250));
+    await t.binding.setSurfaceSize(const Size(440, 250));
+    await t.pumpAndSettle();
     for (final brightness in Brightness.values) {
       t.platformDispatcher.platformBrightnessTestValue = brightness;
       addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -1063,7 +1147,7 @@ void main() {
       for (final hint in ['Ctrl+N','Ctrl+O','Ctrl+Shift+S','Ctrl+F','Ctrl+H']) {
         final box = t.getRect(find.text(hint));
         expect(box.right, closeTo(right, .1));
-        expect(box.right, lessThan(396));
+        expect(box.right, lessThan(440));
       }
       expect(t.getRect(find.text('另存为')).right, lessThan(t.getRect(find.text('Ctrl+Shift+S')).left));
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1244,16 +1328,17 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   }, skip: !Platform.isWindows);
 
-  testWidgets('Windows toolbar folds block, paragraph and text at their measured widths', (t) async {
+  testWidgets('Windows toolbar folds insert, block, paragraph and text at their measured widths', (t) async {
     await startApp(t, const MarkdownApp());
-    for (final width in [740.0, 739.0, 710.0, 709.0, 494.0, 493.0, 396.0, 300.0]) {
+    for (final width in [848.0, 847.0, 784.0, 783.0, 754.0, 753.0, 538.0, 537.0, 440.0, 300.0]) {
       await t.binding.setSurfaceSize(Size(width, 250));
       await t.pumpAndSettle();
       final tips = [
         '保存 (Ctrl+S)','撤销 (Ctrl+Z)','重做 (Ctrl+Y)','更多',
-        if (width < 494) '文字格式',
-        if (width < 710) '段落格式',
-        if (width < 740) '区块格式',
+        if (width < 538) '文字格式',
+        if (width < 754) '段落格式',
+        if (width < 784) '区块格式',
+        if (width < 848) '插入' else '插入超链接 (Ctrl+K)',
         '分栏','编辑','预览',
       ];
       Rect? previous;
@@ -1263,13 +1348,13 @@ void main() {
         final rect = t.getRect(button);
         expect(rect.width, greaterThanOrEqualTo(32));
         expect(rect.height, greaterThanOrEqualTo(32));
-        if (width >= 396) expect(rect.right, lessThanOrEqualTo(width));
+        if (width >= 440) expect(rect.right, lessThanOrEqualTo(width));
         if (previous != null) expect(rect.left, greaterThanOrEqualTo(previous.right));
         previous = rect;
       }
-      expect(find.byKey(const ValueKey(InlineFormat.bold)), width >= 494 ? findsOneWidget : findsNothing);
-      expect(find.byType(EditorDropdownFace), width >= 710 ? findsOneWidget : findsNothing);
-      expect(find.byKey(const ValueKey(BlockFormat.rule)), width >= 740 ? findsOneWidget : findsNothing);
+      expect(find.byKey(const ValueKey(InlineFormat.bold)), width >= 538 ? findsOneWidget : findsNothing);
+      expect(find.byType(EditorDropdownFace), width >= 754 ? findsOneWidget : findsNothing);
+      expect(find.byKey(const ValueKey(BlockFormat.rule)), width >= 784 ? findsOneWidget : findsNothing);
       expect(find.byTooltip('格式'), findsNothing);
       expect(find.byTooltip('新建'), findsNothing);
       expect(find.byTooltip('打开'), findsNothing);
@@ -1287,7 +1372,7 @@ void main() {
       t.platformDispatcher.platformBrightnessTestValue = brightness;
       addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
       await startApp(t, const MarkdownApp(initialText: 'abc'));
-      await t.binding.setSurfaceSize(const Size(396,250));
+      await t.binding.setSurfaceSize(const Size(440,250));
       final field = t.widget<TextField>(find.byType(TextField));
       final c = field.controller!;
       field.focusNode!.requestFocus();
@@ -1493,18 +1578,18 @@ void main() {
 
   testWidgets('Preview context menu stays in the minimum window and is read only', (t) async {
     await startApp(t, const MarkdownApp(initialText: '只读预览'));
-    await t.binding.setSurfaceSize(const Size(396,250));
+    await t.binding.setSurfaceSize(const Size(440,250));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();
-    await t.tapAt(const Offset(390, 241), buttons: 2, kind: ui.PointerDeviceKind.mouse);
+    await t.tapAt(const Offset(434, 241), buttons: 2, kind: ui.PointerDeviceKind.mouse);
     await t.pumpAndSettle();
     expect(find.text('剪切'), findsNothing);
     expect(find.text('粘贴'), findsNothing);
     for (final label in ['复制', '全选']) {
       final item = find.widgetWithText(TextButton, label);
       final bounds = t.getRect(item);
-      expect(bounds.right, lessThanOrEqualTo(396));
+      expect(bounds.right, lessThanOrEqualTo(440));
       expect(bounds.bottom, lessThanOrEqualTo(250));
     }
     await t.tap(find.text('全选'));

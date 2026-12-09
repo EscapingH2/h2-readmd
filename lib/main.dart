@@ -25,6 +25,7 @@ import 'preview_inline_code.dart';
 import 'preview_image.dart';
 import 'document_link.dart';
 import 'link_dialog.dart';
+import 'table_editor.dart';
 import 'formatting_toolbar.dart';
 import 'markdown_formatting.dart';
 
@@ -246,6 +247,31 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   Future<String?> _pickLinkFile(bool image) async {
     final picked = await _files.pickFiles(allowedExtensions: image ? localImageExtensions : const []);
     return picked == null || picked.isEmpty ? null : picked.first.fileSystemPath;
+  }
+
+  Future<void> _table(FormatTarget captured, TableTarget target, MarkdownTable? created) async {
+    if (_handlingExit || _exitCommitted || _view == ViewMode.preview ||
+        _queryFocus.hasFocus || _replacementFocus.hasFocus ||
+        !captured.value.composing.isCollapsed) {
+      return;
+    }
+    final steps = created == null
+        ? await showDialog<List<MarkdownTable>>(
+            context: context, builder: (_) => TableEditorDialog(target.table!))
+        : [created];
+    if (!mounted || _handlingExit || _exitCommitted || _view == ViewMode.preview) return;
+    if (captured != _formatting.target) {
+      if (steps != null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('正文或选区已改变，请重新操作。')));
+      }
+      return;
+    }
+    _editorFocus.requestFocus();
+    if (steps == null) return;
+    // Each draft represents the same original source range, not the last edit.
+    for (final step in steps) {
+      _documentUndo.replace(target.replace(captured.value, step));
+    }
   }
 
   Future<void> _insertLink(FormatTarget captured, {bool image = false}) async {
@@ -1169,7 +1195,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             ])),
             _toolbarMore(),
             const SizedBox(width: EditorUi.regionGap),
-            Expanded(child: FormattingToolbar(session: _formatting, onLink: _insertLink, onCommand: _format)),
+            Expanded(child: FormattingToolbar(session: _formatting, onLink: _insertLink, onTable: _table, onCommand: _format)),
             const SizedBox(width: EditorUi.regionGap),
             _viewControl(ViewMode.both, '分栏', EditorSymbol.columns),
             _viewControl(ViewMode.editor, '编辑', EditorSymbol.edit),

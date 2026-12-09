@@ -5,6 +5,7 @@ import 'editor_shortcuts.dart';
 import 'editor_ui_theme.dart';
 import 'editor_controls.dart';
 import 'editor_menu.dart';
+import 'table_editor.dart';
 
 typedef FormatTarget = ({int revision, TextEditingValue value});
 
@@ -89,6 +90,13 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
         : _disabled;
   }
 
+  TableTarget tableTarget(FormatTarget captured) {
+    if (!_visibleEditor || captured != target) {
+      throw const FormatUnavailable('正文或选区已改变。');
+    }
+    return _format.tableTarget(captured.value);
+  }
+
   LinkTarget linkTarget(FormatTarget captured, {bool image = false}) {
     if (!_visibleEditor || captured != target) {
       throw const FormatUnavailable('正文或选区已改变。');
@@ -137,8 +145,10 @@ class FormattingToolbar extends StatefulWidget {
       {super.key,
       required this.session,
       required this.onLink,
+      required this.onTable,
       required this.onCommand});
   final void Function(FormatTarget, {bool image}) onLink;
+  final void Function(FormatTarget, TableTarget, MarkdownTable?) onTable;
   final FormattingSession session;
   final void Function(FormatCommand, FormatTarget) onCommand;
 
@@ -420,7 +430,32 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 EditorShortcut.link.tip('插入超链接'),
                 linkAction()),
             insertButton(EditorSymbol.image, '插入图片', linkAction(image: true)),
-            insertButton(EditorSymbol.table, '插入表格（待开发）'),
+            EditorMenu(
+              width: EditorUi.target,
+              tip: '插入表格',
+              enabled: toolbar.sectionEnabled,
+              face: const EditorIcon(EditorSymbol.table),
+              items: (_) {
+                final target = captured ?? _takeTarget();
+                try {
+                  final parsed = widget.session.tableTarget(target);
+                  void submit(MarkdownTable? next) {
+                    closePanel?.call();
+                    widget.onTable(target, parsed, next);
+                  }
+                  if (parsed.table != null) {
+                    submit(null);
+                    return [];
+                  }
+                  return [TablePicker(submit)];
+                } on FormatUnavailable catch (e) {
+                  closePanel?.call();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(e.reason)));
+                  return [];
+                }
+              },
+            ),
           ]
         ],
       _Group.block => [

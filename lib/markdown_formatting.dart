@@ -7,6 +7,7 @@ import 'package:gpt_markdown/plusparse/scanner.dart' as md;
 
 part 'block_formatting.dart';
 part 'section_formatting.dart';
+part 'table_formatting.dart';
 
 sealed class FormatCommand {}
 

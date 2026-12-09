@@ -1098,6 +1098,134 @@ void main() {
     expect(disabled(), isTrue);
   }, skip: !Platform.isWindows);
 
+  for (final mode in Brightness.values) {
+    testWidgets('Table picker and editor at 440x250 in $mode', (t) async {
+      t.platformDispatcher.platformBrightnessTestValue = mode;
+      addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+      await startApp(t, const MarkdownApp());
+      final field = t.widget<TextField>(find.byType(TextField));
+      final doc = field.controller!;
+      field.focusNode!.requestFocus();
+      doc.selection = const TextSelection.collapsed(offset: 0);
+      await t.binding.setSurfaceSize(const Size(440,250));
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+      Future<void> open() async {
+        await tap(find.byTooltip('插入'));
+        await tap(find.byTooltip('插入表格'));
+      }
+      await open();
+      expect(find.byKey(const ValueKey('pick-7-7')).hitTestable(), findsOneWidget);
+      await tap(find.byKey(const ValueKey('pick-3-3')));
+      const source = '||||\n|:---|:---|:---|\n||||\n||||';
+      expect(doc.text,source);
+      await ctrl(t,LogicalKeyboardKey.keyZ);
+      expect(doc.text,isEmpty);
+      await ctrl(t,LogicalKeyboardKey.keyY);
+      expect(doc.text,source);
+      await open();
+      await tap(find.byKey(const ValueKey('column-0')));
+      await tap(find.byTooltip('右对齐'));
+      await tap(find.text('取消'));
+      expect(doc.text,source);
+      await ctrl(t,LogicalKeyboardKey.keyZ);
+      expect(doc.text,isEmpty);
+    },skip: !Platform.isWindows);
+  }
+
+  testWidgets('Table scrolls both axes and switches between row and column selections', (t) async {
+    final source = MarkdownTable.empty(14, 16).source();
+    await startApp(t, MarkdownApp(initialText: source));
+    final doc = t.widget<TextField>(find.byType(TextField)).controller!;
+    doc.selection = const TextSelection.collapsed(offset: 1);
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f, [LogicalKeyboardKey? key]) async {
+      if (key != null) await t.sendKeyDownEvent(key);
+      await t.tap(f);
+      if (key != null) await t.sendKeyUpEvent(key);
+      await t.pumpAndSettle();
+    }
+    await tap(find.byTooltip('插入表格'));
+    final views = t.widgetList<SingleChildScrollView>(find.descendant(
+      of: find.byType(Dialog), matching: find.byType(SingleChildScrollView)));
+    expect(views, hasLength(2));
+    for (final view in views) {
+      final controller = view.controller!;
+      expect(controller.position.maxScrollExtent, greaterThan(0));
+      controller.jumpTo(controller.position.maxScrollExtent);
+    }
+    await t.pumpAndSettle();
+    Finder header(String key) => find.byKey(ValueKey(key)).hitTestable();
+    await tap(header('column-15'));
+    await tap(header('row-13'));
+    expect(find.byTooltip('删除列'), findsNothing);
+    await tap(header('row-11'), LogicalKeyboardKey.shiftLeft);
+    await tap(header('row-12'), LogicalKeyboardKey.controlLeft);
+    await tap(find.byTooltip('在上方插入行'));
+    expect(find.text('16 × 16'), findsOneWidget);
+    await tap(find.text('确定'));
+    expect(doc.text, MarkdownTable.empty(16, 16).source());
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(doc.text, source);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Table multiselect, draft history, delete confirmation and document undo', (t) async {
+    const source = '|A|B|C|\n|:---|:---:|---:|\n|1|2|3|\n|4|5|6|';
+    await startApp(t, const MarkdownApp(initialText:source));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final doc = field.controller!;
+    field.focusNode!.requestFocus();
+    doc.selection = const TextSelection(baseOffset: 5, extentOffset: 1);
+    await t.pumpAndSettle();
+    final original = doc.value;
+    Future<void> tap(Finder f,[LogicalKeyboardKey? key]) async {
+      if (key!=null) await t.sendKeyDownEvent(key);
+      await t.tap(f);
+      if (key!=null) await t.sendKeyUpEvent(key);
+      await t.pumpAndSettle();
+    }
+    bool active(String tip) => t.widget<IconButton>(find.byWidgetPredicate((w)=>w is IconButton && w.tooltip==tip)).isSelected!;
+    Finder header(String key)=>find.byKey(ValueKey(key));
+    await tap(find.byTooltip('插入表格'));
+    await tap(header('column-0'));
+    expect(active('左对齐'),isTrue);
+    await tap(header('column-2'),LogicalKeyboardKey.controlLeft);
+    expect(['左对齐','居中','右对齐'].any(active),isFalse);
+    await tap(find.byTooltip('居中'));
+    expect(active('居中'),isTrue);
+    await tap(header('column-0'));
+    await tap(header('column-2'),LogicalKeyboardKey.shiftLeft);
+    expect(active('居中'),isTrue);
+    await tap(find.byTooltip('在右侧插入列'));
+    expect(find.text('3 × 6'),findsOneWidget);
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(find.text('3 × 3'),findsOneWidget);
+    await ctrl(t,LogicalKeyboardKey.keyY);
+    expect(find.text('3 × 6'),findsOneWidget);
+    await tap(header('row-0'));
+    await tap(header('row-2'),LogicalKeyboardKey.controlLeft);
+    await tap(find.byTooltip('删除行'));
+    await tap(find.text('取消').last);
+    expect(find.text('3 × 6'),findsOneWidget);
+    await tap(find.byTooltip('删除行'));
+    await tap(find.text('删除'));
+    expect(find.text('1 × 6'),findsOneWidget);
+    expect(doc.value,original);
+    await tap(find.text('确定'));
+    expect(doc.text,'|1||2||3||\n|${':---:|'*6}');
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(doc.text, startsWith('|A||B||C||'));
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(doc.text, contains('|:---:|:---:|:---:|'));
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(doc.value,original);
+    await ctrl(t,LogicalKeyboardKey.keyY);
+    expect(doc.text,contains('|:---:|:---:|:---:|'));
+  },skip: !Platform.isWindows);
+
   testWidgets('Hyperlink shortcut edits, cancels and undoes a reverse selection', (t) async {
     await startApp(t, const MarkdownApp(initialText: '前文字后'));
     final field = t.widget<TextField>(find.byType(TextField));
@@ -1160,7 +1288,7 @@ void main() {
       await t.tap(find.byTooltip('插入'));
       await t.pumpAndSettle();
       expect(find.byTooltip('插入图片'), findsOneWidget);
-      expect(find.byTooltip('插入表格（待开发）'), findsOneWidget);
+      expect(find.byTooltip('插入表格'), findsOneWidget);
       await t.tap(find.byTooltip('插入图片'));
       await t.pumpAndSettle();
       expect(find.text('插入图片'), findsOneWidget);

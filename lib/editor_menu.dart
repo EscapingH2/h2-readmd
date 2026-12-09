@@ -48,7 +48,9 @@ class _EditorMenuState extends State<EditorMenu>
   List<Widget> entries = const [];
 
   void open(Offset? position, VoidCallback show) {
-    setState(() => entries = widget.items(context));
+    final items = widget.items(context);
+    if (items.isEmpty) return; // The anchor may have opened a dialog instead.
+    setState(() => entries = items);
     previousFocus = FocusManager.instance.primaryFocus;
     if (!menu.isOpen) show();
     fade.forward();

@@ -5,6 +5,7 @@ import 'package:gpt_markdown/custom_widgets/custom_error_image.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 
 import 'document_link.dart';
+import 'network_preview_image.dart';
 
 const localImageExtensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
 
@@ -16,9 +17,13 @@ Widget previewImage(BuildContext context, String url, double? width,
     child: SizedBox.square(dimension: 32, child: CustomImageError()),
   );
   try {
-    if (RegExp(r'^(https?:|data:image/)', caseSensitive: false).hasMatch(url)) {
-      // Keep the renderer's network, SVG and embedded image support. Use a
-      // fresh config without our builder to avoid calling it recursively.
+    if (RegExp(r'^https?:', caseSensitive: false).hasMatch(url)) {
+      final uri = Uri.parse(url);
+      if (uri.host.isEmpty) return failed;
+      return NetworkPreviewImage(uri, width, height, failed);
+    }
+    if (url.toLowerCase().startsWith('data:image/')) {
+      // Preserve the renderer's embedded image handling without recursion.
       final span = imageSpan(
           context,
           GptMarkdownConfig(

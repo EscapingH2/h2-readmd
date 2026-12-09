@@ -1,4 +1,6 @@
 #include "document_links.h"
+#include "utils.h"
+#include <winhttp.h>
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -12,6 +14,19 @@ void RegisterDocumentLinks(flutter::BinaryMessenger* messenger, HWND window) {
   flutter::MethodChannel<Value> channel(messenger, "h2readmd/document_links",
                                         &flutter::StandardMethodCodec::GetInstance());
   channel.SetMethodCallHandler([window](const auto& call, auto result) {
+    if (call.method_name() == "imageProxy") {
+      WINHTTP_CURRENT_USER_IE_PROXY_CONFIG config{};
+      flutter::EncodableMap settings;
+      if (WinHttpGetIEProxyConfigForCurrentUser(&config)) {
+        settings[Value("servers")] = Value(Utf8FromUtf16(config.lpszProxy));
+        settings[Value("bypass")] = Value(Utf8FromUtf16(config.lpszProxyBypass));
+        GlobalFree(config.lpszProxy);
+        GlobalFree(config.lpszProxyBypass);
+        GlobalFree(config.lpszAutoConfigUrl);
+      }
+      result->Success(Value(settings));
+      return;
+    }
     if (call.method_name() != "open") {
       result->NotImplemented();
       return;

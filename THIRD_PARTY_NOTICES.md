@@ -12,7 +12,7 @@
 
 ## 实际随 Windows 程序分发的资源
 
-- Lucide 工具栏 SVG（lucide-static 0.468.0）：Lucide Contributors，ISC；源自 Feather 的部分为 Cole Bemis，MIT。[官方资源](https://github.com/lucide-icons/lucide)，[Lucide 许可声明](licenses/Lucide-LICENSE.txt)、[Feather MIT 许可](licenses/Feather-LICENSE.txt)。
+- Lucide 工具栏 SVG（lucide-static 0.468.0、1.89.0）：Lucide Contributors，ISC；源自 Feather 的部分为 Cole Bemis，MIT。[官方资源](https://github.com/lucide-icons/lucide)，[Lucide 许可声明](licenses/Lucide-LICENSE.txt)、[Feather MIT 许可](licenses/Feather-LICENSE.txt)。
 - JetBrains Mono：gpt_markdown 的字体资产仍会打包，即使代码块使用系统 Consolas。
   Copyright 2020 The JetBrains Mono Project Authors；SIL Open Font License 1.1。
   [完整 OFL](licenses/fonts/JetBrainsMono-OFL.txt)，[官方来源](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt)。

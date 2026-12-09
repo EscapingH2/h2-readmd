@@ -954,6 +954,63 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Link dialog routes native paste and editing keys to each field', (t) async {
+    String? clipboard;
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.hasStrings') return {'value': clipboard != null};
+      if (call.method == 'Clipboard.getData') return {'text': clipboard};
+      if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await startApp(t, const MarkdownApp(initialText: '原文'));
+    final editor = t.widget<TextField>(find.byType(TextField));
+    editor.focusNode!.requestFocus();
+    editor.controller!.selection = const TextSelection(baseOffset: 2, extentOffset: 0);
+    await t.pumpAndSettle();
+    final original = editor.controller!.value;
+    await ctrl(t, LogicalKeyboardKey.keyK);
+    final fields = find.descendant(of: find.byType(Dialog), matching: find.byType(TextField));
+    for (var i = 0; i < 2; i++) {
+      final input = fields.at(i);
+      final controller = t.widget<TextField>(input).controller!;
+      final other = t.widget<TextField>(fields.at(1 - i)).controller!;
+      final previous = other.text;
+      final text = i == 0 ? '文献' : 'https://example.org';
+      await t.enterText(input, text);
+      await t.pump(const Duration(seconds: 1));
+      await ctrl(t, LogicalKeyboardKey.keyA);
+      expect(controller.selection.textInside(controller.text), text);
+      await ctrl(t, LogicalKeyboardKey.keyC);
+      expect(clipboard, text);
+      clipboard = null;
+      await ctrl(t, LogicalKeyboardKey.keyX);
+      expect(clipboard, text);
+      expect(controller.text, isEmpty);
+      await t.pump(const Duration(seconds: 1));
+      await messenger.handlePlatformMessage('h2readmd/desktop_input',
+          const StandardMethodCodec().encodeMethodCall(const MethodCall('paste')), null);
+      await t.pumpAndSettle();
+      expect(controller.text, text);
+      await t.pump(const Duration(seconds: 1));
+      await ctrl(t, LogicalKeyboardKey.keyZ);
+      expect(controller.text, isEmpty);
+      await ctrl(t, LogicalKeyboardKey.keyY);
+      expect(controller.text, text);
+      await ctrl(t, LogicalKeyboardKey.keyZ);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await ctrl(t, LogicalKeyboardKey.keyZ);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(controller.text, text);
+      expect(other.text, previous);
+      expect(editor.controller!.value, original);
+    }
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(editor.controller!.value, original);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+
   testWidgets('Hyperlink shortcut edits, cancels and undoes a reverse selection', (t) async {
     await startApp(t, const MarkdownApp(initialText: '前文字后'));
     final field = t.widget<TextField>(find.byType(TextField));
@@ -1024,14 +1081,23 @@ void main() {
       await t.tap(find.text('插入'));
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '[https://example.com](https://example.com)');
-      for (final key in [LogicalKeyboardKey.keyF, LogicalKeyboardKey.keyH]) {
-        await ctrl(t, key);
-        for (final hint in ['查找内容', if (key == LogicalKeyboardKey.keyH) '替换为']) {
-          expect(t.getSize(find.widgetWithText(TextField, hint)).width, greaterThanOrEqualTo(180));
-        }
-        expect(t.getRect(find.byTooltip('关闭查找')).right, lessThan(440));
-        expect(t.getCenter(find.byTooltip('关闭查找')).dy,
-            closeTo(t.getCenter(find.byTooltip('区分大小写')).dy, .5));
+      for (final width in [440.0, 980.0]) {
+        await t.binding.setSurfaceSize(Size(width, 250));
+        await t.pumpAndSettle();
+        await ctrl(t, LogicalKeyboardKey.keyF);
+        Rect queryRect() => t.getRect(find.widgetWithText(TextField, '查找内容'));
+        final first = queryRect();
+        expect(first.width, greaterThanOrEqualTo(180));
+        expect(t.getRect(find.text('0/0')).left - first.right, closeTo(12, .1));
+        await ctrl(t, LogicalKeyboardKey.keyH);
+        expect(queryRect(), first);
+        final replacement = t.getRect(find.widgetWithText(TextField, '替换为'));
+        expect(replacement.left, first.left);
+        expect(replacement.width, first.width);
+        final close = t.getRect(find.byTooltip('关闭查找'));
+        expect(close.right, lessThan(width));
+        expect(close.center.dy, closeTo(t.getCenter(find.byTooltip('区分大小写')).dy, .5));
+        expect(t.getRect(find.widgetWithText(TextButton, '全部替换')).right, closeTo(close.right, .1));
       }
       expect(t.takeException(), isNull);
     }, skip: !Platform.isWindows);

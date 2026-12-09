@@ -14,6 +14,8 @@ void main() {
       'Local links round-trip through the preview parser without double encoding',
       () {
     for (final path in [
+      r'C:\笔记\毕业综述\参考文献.pdf',
+      r'C:\笔记\文献\Été 日本語 📚(2)#%25.txt',
       r'C:\笔记\同目录.txt',
       r'C:\笔记\子目录\中文 (1) 50%#%20.txt',
       r'C:\上级.txt',
@@ -39,6 +41,13 @@ void main() {
         }
       }
     }
+    const readable = '毕业综述/参考文献.pdf';
+    const legacy = '%E6%AF%95%E4%B8%9A%E7%BB%BC%E8%BF%B0/%E5%8F%82%E8%80%83%E6%96%87%E7%8C%AE.pdf';
+    expect(linkDestination(legacy, doc, true).address, readable);
+    expect(linkDestination(readable, doc, false).address, 'file:///C:/笔记/$readable');
+    expect(linkDestination('file:///C:/%E7%AC%94%E8%AE%B0/$legacy', doc, true).address, readable);
+    expect(linkDestination(r'毕业综述\参考 (1)#50%.pdf', doc, true).address,
+        '毕业综述/参考%20%281%29%2350%25.pdf');
     expect(linkDestination('../abc #1.txt', doc, true).address,
         '../abc%20%231.txt');
     expect(linkDestination(r'C:\笔记\abc #1.txt', doc, true).address,

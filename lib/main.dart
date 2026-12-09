@@ -173,6 +173,12 @@ class _MarkdownAppState extends State<MarkdownApp> {
       valueListenable: preference,
       builder: (context, mode, _) => MaterialApp(
         scaffoldMessengerKey: messenger,
+        builder: Platform.isWindows ? (context, navigator) => Shortcuts(
+          shortcuts: {
+            EditorShortcut.redo.activator: const RedoTextIntent(SelectionChangedCause.keyboard),
+          },
+          child: navigator!,
+        ) : null,
         title: 'H2 Readmd',
         debugShowCheckedModeBanner: false,
         themeMode: mode,
@@ -524,8 +530,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     if (Platform.isWindows) {
       _desktopInput.setMethodCallHandler((call) async {
         _inputTrace(() => 'Dart native request=${call.method} focus=${_editorFocus.hasFocus} view=$_view');
-        if (call.method == 'paste' && mounted && _fieldFocused && !_handlingExit && !_exitCommitted) {
-          await _editableState(_activeFieldKey)?.pasteText(SelectionChangedCause.keyboard);
+        if (call.method == 'paste' && mounted && !_handlingExit && !_exitCommitted) {
+          // The native Ctrl+V bridge also serves fields on dialog routes.
+          final focus = FocusManager.instance.primaryFocus;
+          final input = focus?.context?.findAncestorStateOfType<EditableTextState>();
+          if (input == null || input.widget.focusNode != focus || input.widget.readOnly) return;
+          await input.pasteText(SelectionChangedCause.keyboard);
           _inputTrace(() => 'Dart paste completed');
         }
       });
@@ -1249,7 +1259,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       button('下一个', const EditorIcon(EditorSymbol.down,size:20), enabled ? () => _moveFind(1) : null),
       button('关闭查找', const EditorIcon(EditorSymbol.close), _closeFind),
     ]);
-    final replaceActions = Wrap(children: [
+    final replaceActions = Wrap(alignment: WrapAlignment.end, children: [
       TextButton(style: buttonStyle, onPressed: enabled ? () => _replaceFind(false) : null, child: const Text('替换')),
       TextButton(style: buttonStyle, onPressed: enabled ? () => _replaceFind(true) : null, child: const Text('全部替换')),
     ]);
@@ -1268,7 +1278,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                 children: [for (final row in rows) TableRow(children: [
                   Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: row.$1),
                   ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth - 150),
-                    child: Padding(padding: const EdgeInsets.only(left: 4), child: row.$2)),
+                    child: Padding(padding: const EdgeInsets.only(left: 12), child: row.$2)),
                 ])],
               );
         return Focus(onKeyEvent: (_, event) {
@@ -1367,15 +1377,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
           if (!_fieldFocused || !composing.isValid || composing.isCollapsed) _closeFind();
         },
       },
-      child: Focus(
-        autofocus: true,
-        child: Shortcuts(
-          shortcuts: {
-            EditorShortcut.redo.activator: const RedoTextIntent(SelectionChangedCause.keyboard),
-          },
-          child: page,
-        ),
-      ),
+      child: Focus(autofocus: true, child: page),
     );
   }
 }

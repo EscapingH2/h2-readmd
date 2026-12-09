@@ -6,6 +6,16 @@ final _win = p.Context(style: p.Style.windows);
 String _markdownUri(String value) =>
     value.replaceAll('(', '%28').replaceAll(')', '%29');
 
+// Only restore non-ASCII UTF-8 runs produced by the URI encoder. In
+// particular, a literal "%20" in a filename must stay "%2520".
+String _readableLocalUri(String encoded) => _markdownUri(encoded).replaceAllMapped(
+    RegExp(r'(?:%[89A-F][0-9A-F])+'), (match) {
+  final unicode = Uri.decodeComponent(match[0]!);
+  return unicode.replaceAllMapped(
+      RegExp(r'[\s\u0080-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]'),
+      (unsafe) => Uri.encodeComponent(unsafe[0]!));
+});
+
 String localLinkDestination(String path, String? document, bool relative) {
   if (!RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
       path.substring(2).contains(RegExp(r'[<>:"|?*]'))) {
@@ -17,10 +27,10 @@ String localLinkDestination(String path, String? document, bool relative) {
   if (relative && document != null) {
     final name = _win.relative(path, from: _win.dirname(document));
     if (!_win.isAbsolute(name)) {
-      return _markdownUri(_win.split(name).map(Uri.encodeComponent).join('/'));
+      return _readableLocalUri(_win.split(name).map(Uri.encodeComponent).join('/'));
     }
   }
-  return _markdownUri(absolute.toString());
+  return _readableLocalUri(absolute.toString());
 }
 
 ({String address, String name}) linkDestination(
@@ -45,8 +55,8 @@ String localLinkDestination(String path, String? document, bool relative) {
     if (document == null) throw const FormatException('未保存的文档请使用绝对文件路径。');
     // Relative Markdown destinations may already contain percent escapes.
     final parts = raw.split(RegExp(r'[\\/]')).map((part) {
-      final decoded = Uri.decodeComponent(
-          part.replaceAll(RegExp(r'%(?![0-9a-fA-F]{2})'), '%25'));
+      final decoded = part.replaceAllMapped(RegExp(r'(?:%[0-9a-fA-F]{2})+'),
+          (match) => Uri.decodeComponent(match[0]!));
       if (decoded.contains('/') || decoded.contains('\\')) {
         throw const FormatException('路径段包含无效的分隔符。');
       }

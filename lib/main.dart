@@ -22,6 +22,7 @@ import 'find_preview.dart';
 import 'task_list.dart';
 import 'preview_ordered_item.dart';
 import 'preview_inline_code.dart';
+import 'preview_image.dart';
 import 'document_link.dart';
 import 'link_dialog.dart';
 import 'formatting_toolbar.dart';
@@ -242,23 +243,26 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   late final DocumentHistory _documentUndo;
   late final FormattingSession _formatting;
 
-  Future<String?> _pickLinkFile() async {
-    final picked = await _files.pickFiles();
+  Future<String?> _pickLinkFile(bool image) async {
+    final picked = await _files.pickFiles(allowedExtensions: image ? localImageExtensions : const []);
     return picked == null || picked.isEmpty ? null : picked.first.fileSystemPath;
   }
 
-  Future<void> _insertLink(FormatTarget captured) async {
+  Future<void> _insertLink(FormatTarget captured, {bool image = false}) async {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview ||
         _queryFocus.hasFocus || _replacementFocus.hasFocus ||
         !captured.value.composing.isCollapsed) {
       return;
     }
     try {
-      final target = _formatting.linkTarget(captured);
+      final target = _formatting.linkTarget(captured, image: image);
       final document = _path;
       final link = await showDialog<String>(
         context: context,
-        builder: (_) => LinkDialog(target: target, document: document, pickFile: _pickLinkFile),
+        builder: (_) => LinkDialog(
+          target: target, document: document, image: image,
+          pickFile: () => _pickLinkFile(image),
+        ),
       );
       if (!mounted || _handlingExit || _exitCommitted || _view == ViewMode.preview) return;
       if (captured != _formatting.target || document != _path) {
@@ -1041,6 +1045,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                   _controller.text,
                   useDollarSignsForLatex: true,
                   config: PreviewMarkdownConfig(
+                    document: _path,
                     availableWidth: Platform.isWindows ? (_previewLayoutWidth ?? double.infinity) - 2 * _previewInset : null,
                     style: Platform.isWindows
                         ? _windowsBodyStyle.copyWith(

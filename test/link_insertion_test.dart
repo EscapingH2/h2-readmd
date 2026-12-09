@@ -58,6 +58,45 @@ void main() {
         () => linkDestination('test.txt', null, true), throwsFormatException);
   }, skip: !Platform.isWindows);
 
+  test('Image syntax round-trips simple labels and rejects links and complex markup', () {
+    LinkTarget target(String text) => MarkdownFormatting().linkTarget(
+      TextEditingValue(text: text, selection: TextSelection(baseOffset: text.length, extentOffset: 0)),
+      image: true,
+    );
+    for (final label in ['', r'照片[a]\*与_&']) {
+      final image = markdownLink(label, '相册/照片.png', image: true);
+      expect((parseInline(image, true).single as MdImage).alt, label);
+      expect(target(image).label, label);
+      expect(target(image).address, '相册/照片.png');
+    }
+    for (final text in ['[网页](a)', '![**粗体**](a)', '![图](a "title")', 'a\nb']) {
+      expect(() => target(text), throwsA(isA<FormatUnavailable>()));
+    }
+    expect(markdownLink('', linkDestination('https://example.org/a(b).png', null, false).address, image: true),
+        '![](https://example.org/a%28b%29.png)');
+  });
+
+  testWidgets('Image picker fills a basename and respects explicit empty alt text', (t) async {
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: LinkDialog(
+      image: true, target: (range: TextRange.empty, label: '', address: null),
+      document: doc, pickFile: () async => r'C:\笔记\图示\山景 (1)#50%.jpg',
+    ))));
+    Future<void> pick() async {
+      await t.tap(find.byTooltip('选择本地图片'));
+      await t.pumpAndSettle();
+    }
+    await pick();
+    final fields = t.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields.first.controller!.text, '山景 (1)#50%');
+    expect(fields.last.controller!.text, '图示/山景%20%281%29%2350%25.jpg');
+    await t.enterText(find.byType(TextField).first, '');
+    await t.tap(find.byType(Checkbox));
+    await t.pumpAndSettle();
+    await pick();
+    expect(fields.first.controller!.text, isEmpty);
+    expect(fields.last.controller!.text, startsWith('file:///C:/笔记/图示/'));
+  }, skip: !Platform.isWindows);
+
   test('Complex selections and code are protected', () {
     for (final value in [
       ('a\nb', 0, 3),

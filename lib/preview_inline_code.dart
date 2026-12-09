@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
+import 'preview_image.dart';
 
 // The renderer caches spans independently of builder callbacks. Include the
 // content width in its cache comparison while keeping the sliver mounted.
 class PreviewMarkdownConfig extends GptMarkdownConfig {
   PreviewMarkdownConfig(
       {required this.availableWidth,
+      required this.document,
       super.style,
       super.styleSheet,
       super.onLinkTap,
@@ -13,16 +15,22 @@ class PreviewMarkdownConfig extends GptMarkdownConfig {
       super.checkboxBuilder,
       super.unOrderedListBuilder})
       : super(
+            imageBuilder: availableWidth == null
+                ? null
+                : (context, url, width, height) =>
+                    previewImage(context, url, width, height, document),
             inlineCodeBuilder: availableWidth == null
                 ? null
                 : (context, code, style, chip) => _buildInlineCode(
                     context, code, style, chip, availableWidth));
 
   final double? availableWidth;
+  final String? document;
 
   @override
   bool isSame(GptMarkdownConfig other) =>
       other is PreviewMarkdownConfig &&
+      document == other.document &&
       availableWidth == other.availableWidth &&
       super.isSame(other);
 }

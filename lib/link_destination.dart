@@ -70,10 +70,11 @@ String localLinkDestination(String path, String? document, bool relative) {
   );
 }
 
-String linkFileName(String path) => _win.basename(path);
+String linkFileName(String path, {bool withoutExtension = false}) =>
+    withoutExtension ? _win.basenameWithoutExtension(path) : _win.basename(path);
 
-String markdownLink(String label, String address) {
-  if (label.trim().isEmpty || label.contains(RegExp(r'[\r\n]'))) {
+String markdownLink(String label, String address, {bool image = false}) {
+  if ((!image && label.trim().isEmpty) || label.contains(RegExp(r'[\r\n]'))) {
     throw const FormatException('显示文字须为单行。');
   }
   // Backslash-escaped bracket pairs can be parsed as display math.
@@ -84,5 +85,5 @@ String markdownLink(String label, String address) {
             ']' => '&#93;',
             _ => '\\${m[0]}',
           });
-  return '[$escaped]($address)';
+  return '${image ? '!' : ''}[$escaped]($address)';
 }

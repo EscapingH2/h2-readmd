@@ -774,11 +774,11 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
 typedef LinkTarget = ({TextRange range, String label, String? address});
 
 extension LinkFormatting on MarkdownFormatting {
-  LinkTarget linkTarget(TextEditingValue value) {
+  LinkTarget linkTarget(TextEditingValue value, {bool image = false}) {
     _validate(value);
     final s = value.selection;
     if (s.textInside(value.text).contains(RegExp(r'[\r\n]'))) {
-      throw const FormatUnavailable('请在同一行内插入超链接。');
+      throw FormatUnavailable(image ? '请在同一行内插入图片。' : '请在同一行内插入超链接。');
     }
     final row = _row(_lineAt(s.start));
     if (row.blocked || s.start < row.body || s.end > row.body + row.content.length) {
@@ -789,7 +789,10 @@ extension LinkFormatting on MarkdownFormatting {
     for (final atom in line.atoms.where((a) => a.opaque)) {
       if (hi <= atom.start || lo >= atom.end) continue;
       if (!s.isCollapsed && (lo != atom.start || hi != atom.end)) throw _ambiguous;
-      final nodes = parseInline(atom.raw, true);
+      if (atom.raw.startsWith('!') != image) throw _protected;
+      // MdImage flattens emphasis in its alt text. Parse the label as a link
+      // so edits reject nested markup instead of silently stripping it.
+      final nodes = parseInline(image ? atom.raw.substring(1) : atom.raw, true);
       if (nodes.length != 1 || nodes.first is! MdLink) throw _protected;
       final link = nodes.first as MdLink;
       if (link.title != null || link.children.any((n) => n is! MdText)) throw _ambiguous;
@@ -806,7 +809,7 @@ extension LinkFormatting on MarkdownFormatting {
     }
     // Check both boundaries in context. A backslash, unmatched bracket or
     // emphasis delimiter must not swallow the new link or turn it into an image.
-    const probe = '[link](target)';
+    final probe = image ? '![image](target)' : '[link](target)';
     final candidate = _parse(line.text.replaceRange(lo, hi, probe));
     if (!candidate.atoms.any((a) => a.start == lo && a.opaque && a.raw == probe)) {
       throw _ambiguous;

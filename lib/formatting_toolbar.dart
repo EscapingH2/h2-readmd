@@ -89,11 +89,11 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
         : _disabled;
   }
 
-  LinkTarget linkTarget(FormatTarget captured) {
+  LinkTarget linkTarget(FormatTarget captured, {bool image = false}) {
     if (!_visibleEditor || captured != target) {
       throw const FormatUnavailable('正文或选区已改变。');
     }
-    return _format.linkTarget(captured.value);
+    return _format.linkTarget(captured.value, image: image);
   }
 
   TextEditingValue? execute(FormatCommand f, FormatTarget captured) {
@@ -138,7 +138,7 @@ class FormattingToolbar extends StatefulWidget {
       required this.session,
       required this.onLink,
       required this.onCommand});
-  final ValueChanged<FormatTarget> onLink;
+  final void Function(FormatTarget, {bool image}) onLink;
   final FormattingSession session;
   final void Function(FormatCommand, FormatTarget) onCommand;
 
@@ -386,6 +386,15 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             child: EditorAction(
                 tip: tooltip, onPressed: action, child: EditorIcon(icon)));
 
+    VoidCallback? linkAction({bool image = false}) {
+      if (!toolbar.sectionEnabled) return null;
+      return () {
+        final target = captured ?? _takeTarget();
+        closePanel?.call();
+        widget.onLink(target, image: image);
+      };
+    }
+
     final rows = switch (group) {
       _Group.text => [
           [inlineButton(InlineFormat.bold), inlineButton(InlineFormat.italic)],
@@ -409,14 +418,8 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             insertButton(
                 EditorSymbol.link,
                 EditorShortcut.link.tip('插入超链接'),
-                !toolbar.sectionEnabled
-                    ? null
-                    : () {
-                        final target = captured ?? _takeTarget();
-                        closePanel?.call();
-                        widget.onLink(target);
-                      }),
-            insertButton(EditorSymbol.image, '插入图片（待开发）'),
+                linkAction()),
+            insertButton(EditorSymbol.image, '插入图片', linkAction(image: true)),
             insertButton(EditorSymbol.table, '插入表格（待开发）'),
           ]
         ],

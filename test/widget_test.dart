@@ -249,6 +249,34 @@ void main() {
     expect(t.widget<TextField>(find.byType(TextField, skipOffstage: false)).controller!.text, source);
   }, skip: !Platform.isWindows);
 
+  testWidgets('Image failure preserves surrounding preview copy and search', (t) async {
+    const source = '前文![图](missing.jpg)后文';
+    await startApp(t, const MarkdownApp(initialText: source));
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('图片无法加载，请检查路径或文件格式'), findsOneWidget);
+    String? copied;
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final region = t.state<SelectableRegionState>(find.byType(SelectableRegion));
+    region.selectAll();
+    region.contextMenuButtonItems.firstWhere((item) => item.type == ContextMenuButtonType.copy).onPressed!();
+    await t.pump();
+    expect(copied, '前文后文');
+    await ctrl(t, LogicalKeyboardKey.keyF);
+    await t.enterText(find.widgetWithText(TextField, '查找内容'), '后文');
+    await t.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    final painter = t.widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.foregroundPainter).whereType<PreviewFindPainter>().single;
+    expect(painter.currentGlyphBox(), isNotNull);
+    expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
   testWidgets('Touching bold uses a single reversible edit and retains the source selection', (t) async {
     await startApp(t, const MarkdownApp(initialText: '这是**加粗文字**'));
     final field = t.widget<TextField>(find.byType(TextField));
@@ -954,62 +982,121 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Link dialog routes native paste and editing keys to each field', (t) async {
-    String? clipboard;
-    final messenger = t.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.hasStrings') return {'value': clipboard != null};
-      if (call.method == 'Clipboard.getData') return {'text': clipboard};
-      if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await startApp(t, const MarkdownApp(initialText: '原文'));
-    final editor = t.widget<TextField>(find.byType(TextField));
-    editor.focusNode!.requestFocus();
-    editor.controller!.selection = const TextSelection(baseOffset: 2, extentOffset: 0);
-    await t.pumpAndSettle();
-    final original = editor.controller!.value;
-    await ctrl(t, LogicalKeyboardKey.keyK);
-    final fields = find.descendant(of: find.byType(Dialog), matching: find.byType(TextField));
-    for (var i = 0; i < 2; i++) {
-      final input = fields.at(i);
-      final controller = t.widget<TextField>(input).controller!;
-      final other = t.widget<TextField>(fields.at(1 - i)).controller!;
-      final previous = other.text;
-      final text = i == 0 ? '文献' : 'https://example.org';
-      await t.enterText(input, text);
-      await t.pump(const Duration(seconds: 1));
-      await ctrl(t, LogicalKeyboardKey.keyA);
-      expect(controller.selection.textInside(controller.text), text);
-      await ctrl(t, LogicalKeyboardKey.keyC);
-      expect(clipboard, text);
-      clipboard = null;
-      await ctrl(t, LogicalKeyboardKey.keyX);
-      expect(clipboard, text);
-      expect(controller.text, isEmpty);
-      await t.pump(const Duration(seconds: 1));
-      await messenger.handlePlatformMessage('h2readmd/desktop_input',
-          const StandardMethodCodec().encodeMethodCall(const MethodCall('paste')), null);
+  for (final kind in ['Link', 'Image']) {
+    testWidgets('$kind dialog routes native paste and editing keys to each field', (t) async {
+      String? clipboard;
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.hasStrings') return {'value': clipboard != null};
+        if (call.method == 'Clipboard.getData') return {'text': clipboard};
+        if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await startApp(t, const MarkdownApp(initialText: '原文'));
+      final editor = t.widget<TextField>(find.byType(TextField));
+      editor.focusNode!.requestFocus();
+      editor.controller!.selection = const TextSelection(baseOffset: 2, extentOffset: 0);
       await t.pumpAndSettle();
-      expect(controller.text, text);
-      await t.pump(const Duration(seconds: 1));
-      await ctrl(t, LogicalKeyboardKey.keyZ);
-      expect(controller.text, isEmpty);
-      await ctrl(t, LogicalKeyboardKey.keyY);
-      expect(controller.text, text);
-      await ctrl(t, LogicalKeyboardKey.keyZ);
-      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await ctrl(t, LogicalKeyboardKey.keyZ);
-      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      expect(controller.text, text);
-      expect(other.text, previous);
+      final original = editor.controller!.value;
+      if (kind == 'Image') {
+        await t.tap(find.byTooltip('插入图片'));
+        await t.pumpAndSettle();
+      } else {
+        await ctrl(t, LogicalKeyboardKey.keyK);
+      }
+      final fields = find.descendant(of: find.byType(Dialog), matching: find.byType(TextField));
+      for (var i = 0; i < 2; i++) {
+        final input = fields.at(i);
+        final controller = t.widget<TextField>(input).controller!;
+        final other = t.widget<TextField>(fields.at(1 - i)).controller!;
+        final previous = other.text;
+        final text = i == 0 ? '文献' : 'https://example.org';
+        await t.enterText(input, text);
+        await t.pump(const Duration(seconds: 1));
+        await ctrl(t, LogicalKeyboardKey.keyA);
+        expect(controller.selection.textInside(controller.text), text);
+        await ctrl(t, LogicalKeyboardKey.keyC);
+        expect(clipboard, text);
+        clipboard = null;
+        await ctrl(t, LogicalKeyboardKey.keyX);
+        expect(clipboard, text);
+        expect(controller.text, isEmpty);
+        await t.pump(const Duration(seconds: 1));
+        await messenger.handlePlatformMessage('h2readmd/desktop_input',
+            const StandardMethodCodec().encodeMethodCall(const MethodCall('paste')), null);
+        await t.pumpAndSettle();
+        expect(controller.text, text);
+        await t.pump(const Duration(seconds: 1));
+        await ctrl(t, LogicalKeyboardKey.keyZ);
+        expect(controller.text, isEmpty);
+        await ctrl(t, LogicalKeyboardKey.keyY);
+        expect(controller.text, text);
+        await ctrl(t, LogicalKeyboardKey.keyZ);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await ctrl(t, LogicalKeyboardKey.keyZ);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(controller.text, text);
+        expect(other.text, previous);
+        expect(editor.controller!.value, original);
+      }
+      await t.tap(find.text('取消'));
+      await t.pumpAndSettle();
       expect(editor.controller!.value, original);
-    }
-    await t.tap(find.text('取消'));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+  }
+
+  testWidgets('Image insertion and editing preserve selection and separate undo steps', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '前图片后', initialPath: r'C:\笔记\说明.md'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final doc = field.controller!;
+    field.focusNode!.requestFocus();
+    doc.selection = const TextSelection(baseOffset: 3, extentOffset: 1);
     await t.pumpAndSettle();
-    expect(editor.controller!.value, original);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+    final original = doc.value;
+    Future<void> openImage() async {
+      await t.tap(find.byTooltip('插入图片'));
+      await t.pumpAndSettle();
+    }
+    await openImage();
+    expect(find.text('图片'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(doc.value, original);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await openImage();
+    await t.enterText(find.byType(TextField).last, r'照片\图 (1)#%.jpg');
+    await t.tap(find.text('插入'));
+    await t.pumpAndSettle();
+    expect(doc.text, '前![图片](照片/图%20%281%29%23%25.jpg)后');
+    expect(field.focusNode!.hasFocus, isTrue);
+    final inserted = doc.value;
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(doc.value, original);
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(doc.value, inserted);
+    doc.selection = const TextSelection.collapsed(offset: 4);
+    final beforeEdit = doc.value;
+    await openImage();
+    expect(find.text('编辑图片'), findsOneWidget);
+    expect(find.text('照片/图%20%281%29%23%25.jpg'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(1), '');
+    await t.enterText(find.byType(TextField).last, '另一张.png');
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+    expect(doc.text, '前![](另一张.png)后');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(doc.value, beforeEdit);
+    doc.value = doc.value.copyWith(composing: const TextRange(start: 1, end: 2));
+    await t.pumpAndSettle();
+    bool disabled() => t.widget<IconButton>(find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == '插入图片')).onPressed == null;
+    expect(disabled(), isTrue);
+    doc.clearComposing();
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    expect(disabled(), isTrue);
+  }, skip: !Platform.isWindows);
 
   testWidgets('Hyperlink shortcut edits, cancels and undoes a reverse selection', (t) async {
     await startApp(t, const MarkdownApp(initialText: '前文字后'));
@@ -1072,8 +1159,20 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('插入'));
       await t.pumpAndSettle();
-      expect(find.byTooltip('插入图片（待开发）'), findsOneWidget);
+      expect(find.byTooltip('插入图片'), findsOneWidget);
       expect(find.byTooltip('插入表格（待开发）'), findsOneWidget);
+      await t.tap(find.byTooltip('插入图片'));
+      await t.pumpAndSettle();
+      expect(find.text('插入图片'), findsOneWidget);
+      expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+      await t.enterText(find.byType(TextField).last, r'C:\照片\图 (1).png');
+      await t.tap(find.text('插入'));
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text,
+          '![](file:///C:/照片/图%20%281%29.png)');
+      await ctrl(t, LogicalKeyboardKey.keyZ);
+      await t.tap(find.byTooltip('插入'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('插入超链接 (Ctrl+K)'));
       await t.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);

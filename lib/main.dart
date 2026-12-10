@@ -924,7 +924,17 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }
   }
 
-  Widget _editor() {
+  static const _dividerWidth = 10.0;
+  static const _dividerThickness = 1.0;
+  static const _scrollbarInset = 8.0;
+
+  // Measure from the visible divider edge, which lies inside the drag handle.
+  // Moving the thumb alone leaves viewport dimensions and offsets untouched.
+  Widget _paneScrollbar(Widget child, {double outsideViewport = 0}) =>
+      ScrollbarTheme(data: ScrollbarTheme.of(context).copyWith(
+          crossAxisMargin: _scrollbarInset - outsideViewport), child: child);
+
+  Widget _editor({bool split = false}) {
     final editor = Container(
         color: Theme.of(context).colorScheme.surface,
         child: TextField(
@@ -987,7 +997,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       if (event is KeyDownEvent) _format(command, _formatting.target);
       return KeyEventResult.handled;
     }, child: editor));
-    return Scrollbar(
+    return _paneScrollbar(Scrollbar(
       controller: _editorScrollController,
       scrollbarOrientation: ScrollbarOrientation.right,
       child: ScrollConfiguration(
@@ -1008,7 +1018,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
           );
         }),
       ),
-    );
+    ), outsideViewport: split ? (_dividerWidth - _dividerThickness) / 2 : 0);
   }
 
   Widget _markdownTheme(Widget child) {
@@ -1044,7 +1054,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     );
   }
 
-  Widget _preview({bool visible = true}) => Container(
+  Widget _preview({bool visible = true}) {
+    final pane = Container(
         color: Theme.of(context).colorScheme.surface,
         child: _markdownTheme(SelectionArea(
           contextMenuBuilder: editorPreviewMenu,
@@ -1126,6 +1137,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
           ),
         ))),
       );
+
+    return Platform.isWindows ? _paneScrollbar(pane) : pane;
+  }
 
   Widget _viewControl(ViewMode mode, String tip, EditorSymbol icon) =>
       SizedBox.square(
@@ -1212,12 +1226,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
 
   Widget _desktopBody(BoxConstraints constraints) {
     final width = constraints.maxWidth;
-    final split = _view == ViewMode.both && width > 10;
-    final available = (width - 10).clamp(0.0, double.infinity).toDouble();
+    final split = _view == ViewMode.both && width > _dividerWidth;
+    final available = (width - _dividerWidth).clamp(0.0, double.infinity).toDouble();
     final minimum = available < 440 ? available * .2 : 220.0;
     final leftWidth = (available * _editorFraction).clamp(minimum, available - minimum).toDouble();
     final showEditor = _view != ViewMode.preview;
-    final showPreview = _view != ViewMode.editor && (width > 10 || _view == ViewMode.preview);
+    final showPreview = _view != ViewMode.editor && (width > _dividerWidth || _view == ViewMode.preview);
     if (showEditor) _editorLayoutWidth = split ? leftWidth : width;
     if (showPreview) _previewLayoutWidth = split ? available - leftWidth : width;
     // Keep the mounted viewport, but don't feed edits or new Markdown
@@ -1231,12 +1245,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       Positioned(left: 0, top: 0, bottom: 0,
         width: _editorLayoutWidth ?? width,
         child: Offstage(offstage: !showEditor,
-          child: ExcludeFocus(excluding: !showEditor, child: _editor()))),
+          child: ExcludeFocus(excluding: !showEditor, child: _editor(split: split)))),
       Positioned(right: 0, top: 0, bottom: 0,
         width: _previewLayoutWidth ?? width,
         child: Offstage(offstage: !showPreview,
           child: ExcludeFocus(excluding: !showPreview, child: _lastDesktopPreview!))),
-      Positioned(left: leftWidth, top: 0, bottom: 0, width: 10,
+      Positioned(left: leftWidth, top: 0, bottom: 0, width: _dividerWidth,
         child: Offstage(offstage: !split,
           child: MouseRegion(
             cursor: SystemMouseCursors.resizeColumn,
@@ -1246,7 +1260,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                 _editorFraction = ((leftWidth + details.delta.dx) / available)
                     .clamp(minimum / available, 1 - minimum / available);
               }),
-              child: const VerticalDivider(width: 10, thickness: 1),
+              child: const VerticalDivider(width: _dividerWidth, thickness: _dividerThickness),
             ),
           ),
         ),

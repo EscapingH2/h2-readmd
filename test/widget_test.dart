@@ -2178,6 +2178,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !Platform.isWindows);
 
+  testWidgets('Split scrollbars share the same panel-edge margin after drag and DPI changes', (t) async {
+    await startApp(t, MarkdownApp(initialText: List.filled(180,'段落').join('\n\n')));
+    addTearDown(t.view.resetDevicePixelRatio);
+    for (final dpi in [1.0,1.5,2.25]) {
+      t.view.devicePixelRatio = dpi;
+      for (final width in [440.0,920.0]) {
+        await t.binding.setSurfaceSize(Size(width,350));
+        await t.pumpAndSettle();
+        final divider = find.byType(VerticalDivider);
+        for (final dx in [0.0,60.0,-120.0]) {
+          if (dx != 0) await t.drag(divider,Offset(dx,0));
+          await t.pumpAndSettle();
+          final bars = find.byType(Scrollbar).evaluate().where((e) =>
+            ScrollbarTheme.of(e).crossAxisMargin != null).toList()
+            ..sort((a,b)=>t.getTopLeft(find.byWidget(a.widget)).dx.compareTo(t.getTopLeft(find.byWidget(b.widget)).dx));
+          expect(bars,hasLength(2));
+          double thumbRight(Element e) => t.getRect(find.byWidget(e.widget)).right - ScrollbarTheme.of(e).crossAxisMargin!;
+          expect(t.getCenter(divider).dx - t.widget<VerticalDivider>(divider).thickness! / 2 - thumbRight(bars.first),closeTo(8,.01));
+          expect(width-thumbRight(bars.last),closeTo(8,.01));
+        }
+      }
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows), skip: !Platform.isWindows);
+
   testWidgets('Windows editor exposes first and last lines after resize',
       (tester) async {
     final source = List.generate(160, (i) => '第 $i 行：长文档换行测试 ' * 5).join('\n');

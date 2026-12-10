@@ -61,7 +61,7 @@ void main() {
     final grid = find.byKey(const ValueKey('column-0'));
     final gridPosition = t.getTopLeft(grid);
     expect(count.dx, title.left);
-    expect(count.dy, greaterThanOrEqualTo(title.bottom));
+    expect(count.dy, title.bottom);
     await t.tap(grid);
     await t.pumpAndSettle();
     final insert = find.byTooltip('在右侧插入列');

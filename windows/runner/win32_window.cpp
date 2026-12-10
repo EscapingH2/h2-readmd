@@ -62,7 +62,7 @@ void SavePlacement(HWND hwnd) {
 SIZE MinimumTrackSize(HWND hwnd, HMONITOR monitor) {
   const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   // Client DIPs: toolbar minimum (EditorUi.minimumToolbarWidth) and dialog height.
-  RECT bounds{0, 0, MulDiv(440, dpi, 96), MulDiv(250, dpi, 96)};
+  RECT bounds{0, 0, MulDiv(440, dpi, 96), MulDiv(258, dpi, 96)};
   AdjustWindowRectExForDpi(&bounds, static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE)),
                            FALSE, static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE)), dpi);
   return {bounds.right - bounds.left, bounds.bottom - bounds.top};

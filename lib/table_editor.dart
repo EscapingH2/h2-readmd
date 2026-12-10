@@ -33,6 +33,7 @@ class _TablePickerState extends State<TablePicker> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               for (var c = 1; c <= 7; c++) _square(r, c, s),
             ]),
+          const SizedBox(height: 6),
         ]));
   }
 
@@ -64,7 +65,9 @@ class _TablePickerState extends State<TablePicker> {
               margin: const EdgeInsets.all(.5),
               decoration: BoxDecoration(
                   border: Border.all(
-                      color: active ? s.onSurface : s.outlineVariant),
+                      color: active
+                          ? Color.lerp(s.outlineVariant, s.onSurface, .45)!
+                          : s.outlineVariant),
                   color: active ? s.surfaceContainerHighest : s.surface)),
         ));
   }
@@ -190,24 +193,65 @@ class _TableEditorDialogState extends State<TableEditorDialog> {
             autofocus: true,
             child: Dialog(
                 insetPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 child: SizedBox(
                     // Size once on opening. Keep the controls stationary during edits.
                     width: (80.0 + 36 * widget.initial.columns)
-                        .clamp(380.0, 520.0),
+                        .clamp(464.0, 520.0),
                     height:
-                        (176.0 + 36 * widget.initial.rows).clamp(250.0, 400.0),
+                        (146.0 + 36 * widget.initial.rows).clamp(242.0, 400.0),
                     child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                        padding: const EdgeInsets.all(8),
                         child: Column(children: [
                           Row(children: [
-                            Text('编辑表格',
-                                style: Theme.of(context).textTheme.titleMedium),
-                            const SizedBox(width: 12),
                             Expanded(
-                                child: Text('${table.rows} × ${table.columns}',
+                                child: Wrap(
+                              spacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text('编辑表格',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                Text('${table.rows} × ${table.columns}',
                                     style: TextStyle(
-                                        color: scheme.onSurfaceVariant))),
+                                        color: scheme.onSurfaceVariant)),
+                              ],
+                            )),
+                            // Reserve the same width even when a group is hidden.
+                            // A long count must not reflow as selection changes.
+                            if (selected.isNotEmpty && !byRow) ...[
+                              align('左对齐', EditorSymbol.paragraphGroup,
+                                  ColumnAlignment.left),
+                              align('居中', EditorSymbol.alignCenter,
+                                  ColumnAlignment.center),
+                              align('右对齐', EditorSymbol.alignRight,
+                                  ColumnAlignment.right),
+                              const SizedBox(width: 6),
+                            ] else
+                              const SizedBox(width: 3 * EditorUi.target + 6),
+                            if (selected.isNotEmpty) ...[
+                              button(
+                                  byRow ? '在上方插入行' : '在左侧插入列',
+                                  byRow
+                                      ? EditorSymbol.rowAbove
+                                      : EditorSymbol.columnLeft,
+                                  () => change(TableOperation.before)),
+                              button(
+                                  byRow ? '在下方插入行' : '在右侧插入列',
+                                  byRow
+                                      ? EditorSymbol.rowBelow
+                                      : EditorSymbol.columnRight,
+                                  () => change(TableOperation.after)),
+                              button(
+                                  byRow ? '删除行' : '删除列',
+                                  EditorSymbol.trash,
+                                  selected.length == count
+                                      ? null
+                                      : () => change(TableOperation.delete)),
+                              const SizedBox(width: 8),
+                            ] else
+                              const SizedBox(width: 3 * EditorUi.target + 8),
                             button('撤销', EditorSymbol.undo,
                                 current > 0 ? () => move(-1) : null),
                             button(
@@ -217,44 +261,7 @@ class _TableEditorDialogState extends State<TableEditorDialog> {
                                     ? () => move(1)
                                     : null),
                           ]),
-                          SizedBox(
-                              height: 36,
-                              child: Row(children: [
-                                if (selected.isEmpty)
-                                  Text('点击行号或列号选择，Shift 连选，Ctrl 多选',
-                                      style:
-                                          Theme.of(context).textTheme.bodySmall)
-                                else ...[
-                                  button(
-                                      byRow ? '在上方插入行' : '在左侧插入列',
-                                      byRow
-                                          ? EditorSymbol.rowAbove
-                                          : EditorSymbol.columnLeft,
-                                      () => change(TableOperation.before)),
-                                  button(
-                                      byRow ? '在下方插入行' : '在右侧插入列',
-                                      byRow
-                                          ? EditorSymbol.rowBelow
-                                          : EditorSymbol.columnRight,
-                                      () => change(TableOperation.after)),
-                                  button(
-                                      byRow ? '删除行' : '删除列',
-                                      EditorSymbol.trash,
-                                      selected.length == count
-                                          ? null
-                                          : () =>
-                                              change(TableOperation.delete)),
-                                  if (!byRow) ...[
-                                    const SizedBox(width: 10),
-                                    align('左对齐', EditorSymbol.paragraphGroup,
-                                        ColumnAlignment.left),
-                                    align('居中', EditorSymbol.alignCenter,
-                                        ColumnAlignment.center),
-                                    align('右对齐', EditorSymbol.alignRight,
-                                        ColumnAlignment.right),
-                                  ],
-                                ]
-                              ])),
+                          const SizedBox(height: 6),
                           Expanded(
                               child: _StructureGrid(
                                   table, byRow, selected, select)),
@@ -270,8 +277,8 @@ class _TableEditorDialogState extends State<TableEditorDialog> {
                                 FilledButton(
                                     style: EditorUi.dialogButton(context,
                                         primary: true),
-                                    onPressed: () => Navigator.pop(
-                                        context, steps.sublist(1, current + 1)),
+                                    onPressed: () =>
+                                        Navigator.pop(context, table),
                                     child: const Text('确定')),
                               ])
                         ]))))));
@@ -390,10 +397,15 @@ class _Cells extends CustomPainter {
     paint
       ..color = colors.outlineVariant
       ..strokeWidth = 1;
-    for (double x = 0; x <= size.width; x += side) {
+    // A stroke straddles its path. Keep the entire outline inside
+    // the scrollable canvas, including at either scroll limit.
+    paint.style = PaintingStyle.stroke;
+    final bounds = (Offset.zero & size).deflate(paint.strokeWidth / 2);
+    canvas.drawRect(bounds, paint);
+    for (double x = side; x < size.width; x += side) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
     }
-    for (double y = 0; y <= size.height; y += side) {
+    for (double y = side; y < size.height; y += side) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
   }

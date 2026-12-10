@@ -255,22 +255,18 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
         !captured.value.composing.isCollapsed) {
       return;
     }
-    final steps = created == null
-        ? await showDialog<List<MarkdownTable>>(
-            context: context, builder: (_) => TableEditorDialog(target.table!))
-        : [created];
+    final result = created ?? await showDialog<MarkdownTable>(
+        context: context, builder: (_) => TableEditorDialog(target.table!));
     if (!mounted || _handlingExit || _exitCommitted || _view == ViewMode.preview) return;
     if (captured != _formatting.target) {
-      if (steps != null) {
+      if (result != null) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('正文或选区已改变，请重新操作。')));
       }
       return;
     }
     _editorFocus.requestFocus();
-    if (steps == null) return;
-    // Each draft represents the same original source range, not the last edit.
-    for (final step in steps) {
-      _documentUndo.replace(target.replace(captured.value, step));
+    if (result != null && result != target.table) {
+      _documentUndo.replace(target.replace(captured.value, result));
     }
   }
 

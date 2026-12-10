@@ -1099,7 +1099,7 @@ void main() {
   }, skip: !Platform.isWindows);
 
   for (final mode in Brightness.values) {
-    testWidgets('Table picker and editor at 440x250 in $mode', (t) async {
+    testWidgets('Table picker and editor at 440x258 in $mode', (t) async {
       t.platformDispatcher.platformBrightnessTestValue = mode;
       addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
       await startApp(t, const MarkdownApp());
@@ -1107,7 +1107,7 @@ void main() {
       final doc = field.controller!;
       field.focusNode!.requestFocus();
       doc.selection = const TextSelection.collapsed(offset: 0);
-      await t.binding.setSurfaceSize(const Size(440,250));
+      await t.binding.setSurfaceSize(const Size(440,258));
       await t.pumpAndSettle();
       Future<void> tap(Finder f) async {
         await t.tap(f);
@@ -1119,6 +1119,9 @@ void main() {
       }
       await open();
       expect(find.byKey(const ValueKey('pick-7-7')).hitTestable(), findsOneWidget);
+      final last = find.byKey(const ValueKey('pick-7-7'));
+      final panel = find.ancestor(of: last, matching: find.byType(Material)).first;
+      expect(t.getRect(panel).bottom - t.getRect(last).bottom, greaterThanOrEqualTo(10));
       await tap(find.byKey(const ValueKey('pick-3-3')));
       const source = '||||\n|:---|:---|:---|\n||||\n||||';
       expect(doc.text,source);
@@ -1216,14 +1219,47 @@ void main() {
     expect(doc.value,original);
     await tap(find.text('确定'));
     expect(doc.text,'|1||2||3||\n|${':---:|'*6}');
-    await ctrl(t,LogicalKeyboardKey.keyZ);
-    expect(doc.text, startsWith('|A||B||C||'));
-    await ctrl(t,LogicalKeyboardKey.keyZ);
-    expect(doc.text, contains('|:---:|:---:|:---:|'));
+    final first = doc.value;
     await ctrl(t,LogicalKeyboardKey.keyZ);
     expect(doc.value,original);
     await ctrl(t,LogicalKeyboardKey.keyY);
-    expect(doc.text,contains('|:---:|:---:|:---:|'));
+    expect(doc.value,first);
+
+    // No change, cancellation and undoing all drafts must be invisible
+    // to the document history, even with a pending redo.
+    await tap(find.byTooltip('插入表格'));
+    await tap(header('column-0'));
+    await tap(find.byTooltip('左对齐'));
+    await tap(find.byTooltip('在左侧插入列'));
+    await tap(find.text('确定'));
+    final second = doc.value;
+    expect(second.text, startsWith('||1|'));
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(doc.value,first);
+    for (final action in ['unchanged', 'cancel', 'undo']) {
+      await tap(find.byTooltip('插入表格'));
+      if (action != 'unchanged') {
+        await tap(header('column-0'));
+        await tap(find.byTooltip('右对齐'));
+        if (action == 'undo') {
+          await ctrl(t,LogicalKeyboardKey.keyZ);
+          await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await ctrl(t,LogicalKeyboardKey.keyZ);
+          await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tap(header('column-0'));
+          expect(active('右对齐'),isTrue);
+          await ctrl(t,LogicalKeyboardKey.keyZ);
+        }
+      }
+      await tap(find.text(action == 'cancel' ? '取消' : '确定'));
+      expect(doc.value,first);
+    }
+    await ctrl(t,LogicalKeyboardKey.keyZ);
+    expect(doc.value,original);
+    await ctrl(t,LogicalKeyboardKey.keyY);
+    expect(doc.value,first);
+    await ctrl(t,LogicalKeyboardKey.keyY);
+    expect(doc.value,second);
   },skip: !Platform.isWindows);
 
   testWidgets('Hyperlink shortcut edits, cancels and undoes a reverse selection', (t) async {

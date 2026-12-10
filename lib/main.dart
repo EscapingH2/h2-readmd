@@ -26,69 +26,15 @@ import 'preview_image.dart';
 import 'document_link.dart';
 import 'link_dialog.dart';
 import 'table_editor.dart';
+import 'windows_typography.dart';
 import 'formatting_toolbar.dart';
 import 'markdown_formatting.dart';
 
 const _previewInset = 20.0;
 
-// Use installed Windows fonts; do not redistribute Segoe UI font files.
-const _readingFont = 'H2Readmd Segoe UI';
-const _chineseReadingFont = 'H2Readmd Source Han Sans';
-const _readingFallback = ['Segoe UI', _chineseReadingFont, 'Source Han Sans SC', 'Microsoft YaHei', 'Segoe UI Symbol'];
-
-Future<void> _loadWindowsReadingFont() async {
-  final windows = Platform.environment['WINDIR'] ?? r'C:\Windows';
-  try {
-    // Excluding Segoe UI Bold makes Markdown's w700 select Semibold (w600).
-    // Chinese falls back independently to Source Han Sans SC at w400/w700.
-    final fonts = await Future.wait(
-      ['segoeui.ttf', 'segoeuii.ttf', 'seguisb.ttf', 'seguisbi.ttf'].map(
-        (name) => File('$windows/Fonts/$name').readAsBytes(),
-      ),
-    );
-    final loader = FontLoader(_readingFont);
-    for (final bytes in fonts) {
-      loader.addFont(Future.value(ByteData.sublistView(bytes)));
-    }
-    await loader.load();
-  } catch (error) {
-    // Missing/inaccessible system fonts must not prevent opening documents.
-    debugPrint('Reading font unavailable; using system fallback: $error');
-  }
-}
-
-
-Future<void> _loadWindowsChineseFont() async {
-  final windows = Platform.environment['WINDIR'] ?? r'C:\Windows';
-  final localAppData = Platform.environment['LOCALAPPDATA'];
-  try {
-    final fonts = await Future.wait([
-      'SourceHanSansSC-Regular.otf',
-      'SourceHanSansSC-Bold.otf',
-      '思源黑体 CN RegularItalic.ttf',
-      '思源黑体 CN BoldItalic.ttf',
-    ].map((name) async {
-      final userFont = localAppData == null
-          ? null : File('$localAppData/Microsoft/Windows/Fonts/$name');
-      final file = userFont != null && await userFont.exists()
-          ? userFont : File('$windows/Fonts/$name');
-      return file.readAsBytes();
-    }));
-    // One family with real 400/700 upright and italic faces. FontLoader reads
-    // weight/slant from the font metadata, including the user's italic faces.
-    final loader = FontLoader(_chineseReadingFont);
-    for (final bytes in fonts) {
-      loader.addFont(Future.value(ByteData.sublistView(bytes)));
-    }
-    await loader.load();
-  } catch (error) {
-    debugPrint('Chinese font unavailable; using system fallback: $error');
-  }
-}
-
 const _windowsBodyStyle = TextStyle(
-  fontFamily: _readingFont,
-  fontFamilyFallback: _readingFallback,
+  fontFamily: windowsFont,
+  fontFamilyFallback: windowsFallback,
   fontSize: 16,
   height: 1.6,
   fontWeight: FontWeight.w400,
@@ -104,8 +50,6 @@ Future<void> main(List<String> arguments) async {
   String? initialVersion;
   String? startupError;
   if (Platform.isWindows) {
-    await _loadWindowsReadingFont();
-    await _loadWindowsChineseFont();
     await windowManager.ensureInitialized();
     await windowManager.setPreventClose(true);
     if (arguments.isNotEmpty) {
@@ -184,12 +128,12 @@ class _MarkdownAppState extends State<MarkdownApp> {
         title: 'H2 Readmd',
         debugShowCheckedModeBanner: false,
         themeMode: mode,
-        theme: Platform.isWindows ? editorTheme(Brightness.light,_readingFont,_readingFallback) : ThemeData(
+        theme: Platform.isWindows ? editorTheme(Brightness.light,windowsFont,windowsFallback) : ThemeData(
           useMaterial3: true,
           colorSchemeSeed: Colors.blueGrey,
           fontFamily: Platform.isWindows ? 'Microsoft YaHei' : null,
         ),
-        darkTheme: Platform.isWindows ? editorTheme(Brightness.dark,_readingFont,_readingFallback) : ThemeData(
+        darkTheme: Platform.isWindows ? editorTheme(Brightness.dark,windowsFont,windowsFallback) : ThemeData(
           useMaterial3: true,
           brightness: Brightness.dark,
           colorSchemeSeed: Colors.blueGrey,
@@ -233,8 +177,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   static const _files = Filegate();
   final _controller = FindEditingController();
   late TextEditingValue _lastDocumentValue;
-  final _query = TextEditingController();
-  final _replacement = TextEditingController();
+  final _query = WindowsEditingController();
+  final _replacement = WindowsEditingController();
   final _queryFocus = FocusNode();
   final _replacementFocus = FocusNode();
   final _previewFocus = FocusNode();
@@ -1026,12 +970,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     final s = Theme.of(context).colorScheme;
     return markdown_ui.Theme(
       data: markdown_ui.ThemeData(
-        useMaterial3: true, fontFamily: _readingFont, fontFamilyFallback: _readingFallback,
+        useMaterial3: true, fontFamily: windowsFont, fontFamilyFallback: windowsFallback,
         // CodeField merges this style before applying its Consolas family.
         // Keep the CJK fallback explicit for fenced code's Text.rich as well.
         textTheme: markdown_ui.TextTheme(
           bodyMedium: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            fontFamilyFallback: const [_chineseReadingFont, 'Source Han Sans SC', 'Microsoft YaHei', 'Segoe UI Symbol'],
+            fontFamilyFallback: windowsFallback,
           ),
         ),
         colorScheme: markdown_ui.ColorScheme.fromSeed(
@@ -1089,8 +1033,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                         ? GptMarkdownStyleSheet(
                             heading: HeadingStyle(
                               textStyle: TextStyle(
-                                fontFamily: _readingFont,
-                                fontFamilyFallback: _readingFallback,
+                                fontFamily: windowsFont,
+                                fontFamilyFallback: windowsFallback,
                                 fontWeight: FontWeight.w700,
                                 height: 1.4,
                                 letterSpacing: 0,
@@ -1107,7 +1051,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
                             ),
                             inlineCode: InlineCodeStyle(
                               fontFamily: 'Consolas',
-                              fontFamilyFallback: [_chineseReadingFont, 'Source Han Sans SC', 'Microsoft YaHei', 'Segoe UI Symbol'],
+                              fontFamilyFallback: windowsFallback,
                               backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
                               color: Theme.of(context).colorScheme.onSurface,
                               borderWidth: 0,

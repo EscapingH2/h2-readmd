@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'windows_typography.dart';
 
 /// All offsets are UTF-16 offsets into the unmodified editor string.
 class DocumentFind {
@@ -61,7 +62,7 @@ Color findHighlight(bool active, Brightness brightness) =>
         ? (active ? const Color(0xbaaa7431) : const Color(0x805e777f))
         : (active ? const Color(0xbaffaa39) : const Color(0x80ffdf69));
 
-class FindEditingController extends TextEditingController {
+class FindEditingController extends WindowsEditingController {
   final find = DocumentFind();
 
   @override
@@ -103,6 +104,6 @@ class FindEditingController extends TextEditingController {
                 : null,
           )));
     }
-    return TextSpan(style: style, children: spans);
+    return styleEditingSpan(TextSpan(style: style, children: spans));
   }
 }

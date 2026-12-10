@@ -29,6 +29,8 @@
 #expr RequireCopiedNotice("licenses\fonts\JetBrainsMono-OFL.txt")
 #expr RequireCopiedNotice("licenses\fonts\LatinModern-GUST-FONT-LICENSE.txt")
 #expr RequireCopiedNotice("licenses\fonts\LPPL-1.3c.txt")
+#expr RequireCopiedNotice("licenses\fonts\SourceHanSans-OFL.txt")
+#expr RequireCopiedNotice("licenses\fonts\SourceHanSans-Italic-Apache.txt")
 
 [Setup]
 ; Keep this ID unchanged for future versions.

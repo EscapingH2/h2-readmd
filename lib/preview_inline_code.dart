@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'preview_image.dart';
+import 'preview_text_config.dart';
+import 'windows_typography.dart';
 
 // The renderer caches spans independently of builder callbacks. Include the
 // content width in its cache comparison while keeping the sliver mounted.
-class PreviewMarkdownConfig extends GptMarkdownConfig {
+class PreviewMarkdownConfig extends PreviewTextConfig {
   PreviewMarkdownConfig(
       {required this.availableWidth,
       required this.document,
@@ -69,8 +71,8 @@ InlineSpan _buildInlineCode(BuildContext context, String code, TextStyle style,
       baselineWidgetSpan(Padding(
         padding: EdgeInsetsDirectional.only(
             start: start ? _inset : 0, end: end ? _inset : 0),
-        child: Text(
-          text,
+        child: Text.rich(
+          windowsTextSpan(text),
           style: style,
           textScaler: TextScaler.noScaling,
           textHeightBehavior: const TextHeightBehavior(
@@ -83,7 +85,7 @@ InlineSpan _buildInlineCode(BuildContext context, String code, TextStyle style,
   final middle = code.substring(head.length, code.length - tail.length);
   return CodeTextSpan.revealing(style: style, codeStyle: codeStyle, children: [
     edge(head, start: true, end: single),
-    if (middle.isNotEmpty) TextSpan(text: middle),
+    if (middle.isNotEmpty) windowsTextSpan(middle),
     if (!single) edge(tail, end: true),
   ]);
 }

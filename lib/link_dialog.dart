@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'windows_typography.dart';
 import 'editor_controls.dart';
 import 'editor_dialog.dart';
 import 'editor_menu.dart';
@@ -22,8 +23,8 @@ class LinkDialog extends StatefulWidget {
 }
 
 class _LinkDialogState extends State<LinkDialog> {
-  late final label = TextEditingController(text: widget.target.label);
-  late final address = TextEditingController(text: widget.target.address);
+  late final label = WindowsEditingController(text: widget.target.label);
+  late final address = WindowsEditingController(text: widget.target.address);
   late bool relative = widget.document != null;
   late bool keepLabel = widget.target.label.isNotEmpty;
   bool picking = false;

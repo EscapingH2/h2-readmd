@@ -22,7 +22,9 @@
   字体随依赖原样分发，保留字体内嵌元数据中的作者与版权归属。
 - Flutter Material Icons、着色器、引擎及其他汇总声明：保留 Release 原有
   `data/flutter_assets/NOTICES.Z`，并附上其[解压原文快照](licenses/FLUTTER_GENERATED_NOTICES.txt)。
-- Microsoft YaHei、Consolas 通过系统字体名称调用；不随程序分发字体文件。
+- 思源黑体 SC Regular、Bold（© 2014–2025 Adobe）随包附带[完整 SIL OFL 1.1](licenses/fonts/SourceHanSans-OFL.txt)。
+- 思源黑体 CN RegularItalic、BoldItalic（© 2014 Adobe Systems Incorporated）按字体内嵌声明随附[Apache 2.0 许可](licenses/fonts/SourceHanSans-Italic-Apache.txt)。四个字体文件均保留原始数据。
+- Segoe UI、Segoe UI Emoji、Microsoft YaHei、Consolas 通过系统字体名称调用；不随程序分发字体文件。
 - Windows 文档图标通过系统 imageres.dll 路径引用；不分发系统 DLL 或提取出的系统图标。
 - H2 Readmd 的 M↓ 应用图标由项目作者提供，不作为第三方图标列入本清单；其授权范围待作者确定。
 

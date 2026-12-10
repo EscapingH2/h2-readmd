@@ -40,6 +40,7 @@ try {
     Test-Compile
     foreach ($file in 'THIRD_PARTY_NOTICES.md', 'licenses\FLUTTER_GENERATED_NOTICES.txt',
                       'licenses\fonts\JetBrainsMono-OFL.txt', 'licenses\fonts\LatinModern-GUST-FONT-LICENSE.txt',
+                      'licenses\fonts\SourceHanSans-OFL.txt', 'licenses\fonts\SourceHanSans-Italic-Apache.txt',
                       'licenses\fonts\LPPL-1.3c.txt', 'data\flutter_assets\NOTICES.Z') {
         $dest = Join-Path $release $file
         $original = [IO.File]::ReadAllBytes($dest)

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'editor_controls.dart';
+import 'editor_dialog.dart';
 import 'editor_menu.dart';
-import 'editor_ui_theme.dart';
 import 'link_destination.dart';
 import 'markdown_formatting.dart';
 
@@ -102,73 +102,41 @@ class _LinkDialogState extends State<LinkDialog> {
           onSubmitted: (_) => submit(),
           decoration: editorInputDecoration(context, hint),
         );
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: SizedBox(
-          width: 440,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(editing ? '编辑$kind' : '插入$kind',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Flexible(
-                      child: SingleChildScrollView(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                        field(label, widget.image ? '替代文字' : '显示文字',
-                            label.text.isEmpty),
-                        const SizedBox(height: 6),
-                        Row(children: [
-                          Expanded(
-                              child: field(
-                                  address,
-                                  widget.image ? '图片地址' : '链接地址',
-                                  label.text.isNotEmpty)),
-                          const SizedBox(width: 4),
-                          EditorAction(
-                              tip: widget.image ? '选择本地图片' : '选择本地文件',
-                              onPressed: picking ? null : browse,
-                              child: const EditorIcon(EditorSymbol.folder)),
-                        ]),
-                        Row(children: [
-                          Checkbox(
-                              value: relative,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
-                              onChanged: widget.document == null
-                                  ? null
-                                  : changeRelative),
-                          Flexible(
-                              child: Text(
-                                  widget.document == null
-                                      ? '优先使用相对路径（保存文档后可用）'
-                                      : '优先使用相对路径',
-                                  style: TextStyle(
-                                      color: widget.document == null
-                                          ? scheme.onSurfaceVariant
-                                          : scheme.onSurface))),
-                        ]),
-                        if (error != null)
-                          Text(error!, style: TextStyle(color: scheme.error)),
-                      ]))),
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                    TextButton(
-                        style: EditorUi.dialogButton(context),
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('取消')),
-                    const SizedBox(width: 8),
-                    TextButton(
-                        style: EditorUi.dialogButton(context, primary: true),
-                        onPressed: picking ? null : submit,
-                        child: Text(editing ? '确定' : '插入')),
-                  ]),
-                ]),
-          )),
+    return EditorDialog(
+      title: editing ? '编辑$kind' : '插入$kind',
+      height: EditorDialog.formHeight,
+      confirmLabel: editing ? '确定' : '插入',
+      onConfirm: picking ? null : submit,
+      body: SingleChildScrollView(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        field(label, widget.image ? '替代文字' : '显示文字', label.text.isEmpty),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+              child: field(address, widget.image ? '图片地址' : '链接地址',
+                  label.text.isNotEmpty)),
+          const SizedBox(width: 4),
+          EditorAction(
+              tip: widget.image ? '选择本地图片' : '选择本地文件',
+              onPressed: picking ? null : browse,
+              child: const EditorIcon(EditorSymbol.folder)),
+        ]),
+        Row(children: [
+          Checkbox(
+              value: relative,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: widget.document == null ? null : changeRelative),
+          Flexible(
+              child: Text(
+                  widget.document == null ? '优先使用相对路径（保存文档后可用）' : '优先使用相对路径',
+                  style: TextStyle(
+                      color: widget.document == null
+                          ? scheme.onSurfaceVariant
+                          : scheme.onSurface))),
+        ]),
+        if (error != null) Text(error!, style: TextStyle(color: scheme.error)),
+      ])),
     );
   }
 }

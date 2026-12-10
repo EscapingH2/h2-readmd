@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'editor_controls.dart';
+import 'editor_dialog.dart';
 import 'editor_ui_theme.dart';
 import 'markdown_formatting.dart';
 
@@ -191,97 +192,61 @@ class _TableEditorDialogState extends State<TableEditorDialog> {
         },
         child: Focus(
             autofocus: true,
-            child: Dialog(
-                insetPadding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                child: SizedBox(
-                    // Size once on opening. Keep the controls stationary during edits.
-                    width: (80.0 + 36 * widget.initial.columns)
-                        .clamp(464.0, 520.0),
-                    height:
-                        (146.0 + 36 * widget.initial.rows).clamp(242.0, 400.0),
-                    child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(children: [
-                          Row(children: [
-                            Expanded(
-                                child: Wrap(
-                              spacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text('编辑表格',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium),
-                                Text('${table.rows} × ${table.columns}',
-                                    style: TextStyle(
-                                        color: scheme.onSurfaceVariant)),
-                              ],
-                            )),
-                            // Reserve the same width even when a group is hidden.
-                            // A long count must not reflow as selection changes.
-                            if (selected.isNotEmpty && !byRow) ...[
-                              align('左对齐', EditorSymbol.paragraphGroup,
-                                  ColumnAlignment.left),
-                              align('居中', EditorSymbol.alignCenter,
-                                  ColumnAlignment.center),
-                              align('右对齐', EditorSymbol.alignRight,
-                                  ColumnAlignment.right),
-                              const SizedBox(width: 6),
-                            ] else
-                              const SizedBox(width: 3 * EditorUi.target + 6),
-                            if (selected.isNotEmpty) ...[
-                              button(
-                                  byRow ? '在上方插入行' : '在左侧插入列',
-                                  byRow
-                                      ? EditorSymbol.rowAbove
-                                      : EditorSymbol.columnLeft,
-                                  () => change(TableOperation.before)),
-                              button(
-                                  byRow ? '在下方插入行' : '在右侧插入列',
-                                  byRow
-                                      ? EditorSymbol.rowBelow
-                                      : EditorSymbol.columnRight,
-                                  () => change(TableOperation.after)),
-                              button(
-                                  byRow ? '删除行' : '删除列',
-                                  EditorSymbol.trash,
-                                  selected.length == count
-                                      ? null
-                                      : () => change(TableOperation.delete)),
-                              const SizedBox(width: 8),
-                            ] else
-                              const SizedBox(width: 3 * EditorUi.target + 8),
-                            button('撤销', EditorSymbol.undo,
-                                current > 0 ? () => move(-1) : null),
-                            button(
-                                '重做',
-                                EditorSymbol.redo,
-                                current + 1 < steps.length
-                                    ? () => move(1)
-                                    : null),
-                          ]),
-                          const SizedBox(height: 6),
-                          Expanded(
-                              child: _StructureGrid(
-                                  table, byRow, selected, select)),
-                          const SizedBox(height: 6),
-                          Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                    style: EditorUi.dialogButton(context),
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('取消')),
-                                const SizedBox(width: 8),
-                                FilledButton(
-                                    style: EditorUi.dialogButton(context,
-                                        primary: true),
-                                    onPressed: () =>
-                                        Navigator.pop(context, table),
-                                    child: const Text('确定')),
-                              ])
-                        ]))))));
+            child: EditorDialog(
+              title: '编辑表格',
+              height: EditorDialog.tableHeight,
+              confirmLabel: '确定',
+              onConfirm: () => Navigator.pop(context, table),
+              bodyGap: 6,
+              header: (heading) =>
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                    child: Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    heading,
+                    Text('${table.rows} × ${table.columns}',
+                        style: TextStyle(color: scheme.onSurfaceVariant)),
+                  ],
+                )),
+                // Reserve the same width even when a group is hidden.
+                // A long count must not reflow as selection changes.
+                if (selected.isNotEmpty && !byRow) ...[
+                  align(
+                      '左对齐', EditorSymbol.paragraphGroup, ColumnAlignment.left),
+                  align('居中', EditorSymbol.alignCenter, ColumnAlignment.center),
+                  align('右对齐', EditorSymbol.alignRight, ColumnAlignment.right),
+                  const SizedBox(width: 6),
+                ] else
+                  const SizedBox(width: 3 * EditorUi.target + 6),
+                if (selected.isNotEmpty) ...[
+                  button(
+                      byRow ? '在上方插入行' : '在左侧插入列',
+                      byRow ? EditorSymbol.rowAbove : EditorSymbol.columnLeft,
+                      () => change(TableOperation.before)),
+                  button(
+                      byRow ? '在下方插入行' : '在右侧插入列',
+                      byRow ? EditorSymbol.rowBelow : EditorSymbol.columnRight,
+                      () => change(TableOperation.after)),
+                  button(
+                      byRow ? '删除行' : '删除列',
+                      EditorSymbol.trash,
+                      selected.length == count
+                          ? null
+                          : () => change(TableOperation.delete)),
+                  const SizedBox(width: 8),
+                ] else
+                  const SizedBox(width: 3 * EditorUi.target + 8),
+                button('撤销', EditorSymbol.undo,
+                    current > 0 ? () => move(-1) : null),
+                button('重做', EditorSymbol.redo,
+                    current + 1 < steps.length ? () => move(1) : null),
+              ]),
+              body: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _StructureGrid(table, byRow, selected, select)),
+            )));
   }
 }
 

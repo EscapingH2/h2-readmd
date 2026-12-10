@@ -1,9 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown_reader/markdown_formatting.dart';
+import 'package:markdown_reader/link_dialog.dart';
 import 'package:markdown_reader/table_editor.dart';
 
 void main() {
+  testWidgets('Dialog geometry stays fixed across window sizes and edit modes',
+      (t) async {
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    for (final size in [const Size(440, 258), const Size(1680, 920)]) {
+      await t.binding.setSurfaceSize(size);
+      for (final (title, height, dialog) in [
+        for (final n in [2, 20])
+          ('编辑表格', 242.0, TableEditorDialog(MarkdownTable.empty(n, n))),
+        for (final image in [false, true])
+          for (final editing in [false, true])
+            (
+              '${editing ? '编辑' : '插入'}${image ? '图片' : '超链接'}',
+              188.0,
+              LinkDialog(target: (
+                range: TextRange.empty,
+                label: '',
+                address: editing ? 'a.png' : null
+              ), image: image, document: null, pickFile: () async => null)
+            ),
+      ]) {
+        await t.pumpWidget(MaterialApp(
+            home:
+                Scaffold(body: KeyedSubtree(key: UniqueKey(), child: dialog))));
+        await t.pumpAndSettle();
+        final surface = find
+            .descendant(
+                of: find.byType(Dialog),
+                matching: find.byWidgetPredicate(
+                    (w) => w is Material && w.type == MaterialType.card))
+            .first;
+        final rect = t.getRect(surface);
+        expect(rect.size, Size(424, height));
+        expect(rect.center, Offset(size.width / 2, size.height / 2));
+        expect(t.getTopLeft(find.text(title)) - rect.topLeft,
+            const Offset(16, 10));
+        Rect button(String label) =>
+            t.getRect(find.widgetWithText(TextButton, label));
+        final ok = button(title.startsWith('插入') ? '插入' : '确定');
+        expect(rect.bottomRight - ok.bottomRight, const Offset(16, 10));
+        expect(ok.left - button('取消').right, 8);
+        expect(t.takeException(), isNull);
+      }
+    }
+  });
   for (final ratio in [1.0, 1.5, 2.25]) {
     testWidgets(
         'Table top controls stay aligned and borders remain inside at $ratio',

@@ -49,6 +49,29 @@ void main() {
       }
     }
   });
+  testWidgets(
+      'Table dimensions stay on the second line when adding a tenth column',
+      (t) async {
+    await t.binding.setSurfaceSize(const Size(440, 258));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: TableEditorDialog(MarkdownTable.empty(5, 9)))));
+    final title = t.getRect(find.text('编辑表格'));
+    final count = t.getTopLeft(find.text('5 × 9'));
+    final grid = find.byKey(const ValueKey('column-0'));
+    final gridPosition = t.getTopLeft(grid);
+    expect(count.dx, title.left);
+    expect(count.dy, greaterThanOrEqualTo(title.bottom));
+    await t.tap(grid);
+    await t.pumpAndSettle();
+    final insert = find.byTooltip('在右侧插入列');
+    final buttonPosition = t.getTopLeft(insert);
+    await t.tap(insert);
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('5 × 10')), count);
+    expect(t.getTopLeft(grid), gridPosition);
+    expect(t.getTopLeft(insert), buttonPosition);
+  });
   for (final ratio in [1.0, 1.5, 2.25]) {
     testWidgets(
         'Table top controls stay aligned and borders remain inside at $ratio',

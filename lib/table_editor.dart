@@ -198,51 +198,57 @@ class _TableEditorDialogState extends State<TableEditorDialog> {
               confirmLabel: '确定',
               onConfirm: () => Navigator.pop(context, table),
               bodyGap: 6,
-              header: (heading) =>
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                    child: Wrap(
-                  spacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              header: (heading) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    heading,
+                    Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: heading),
+                          if (selected.isNotEmpty && !byRow) ...[
+                            align('左对齐', EditorSymbol.paragraphGroup,
+                                ColumnAlignment.left),
+                            align('居中', EditorSymbol.alignCenter,
+                                ColumnAlignment.center),
+                            align('右对齐', EditorSymbol.alignRight,
+                                ColumnAlignment.right),
+                            const SizedBox(width: 6),
+                          ] else
+                            const SizedBox(width: 3 * EditorUi.target + 6),
+                          if (selected.isNotEmpty) ...[
+                            button(
+                                byRow ? '在上方插入行' : '在左侧插入列',
+                                byRow
+                                    ? EditorSymbol.rowAbove
+                                    : EditorSymbol.columnLeft,
+                                () => change(TableOperation.before)),
+                            button(
+                                byRow ? '在下方插入行' : '在右侧插入列',
+                                byRow
+                                    ? EditorSymbol.rowBelow
+                                    : EditorSymbol.columnRight,
+                                () => change(TableOperation.after)),
+                            button(
+                                byRow ? '删除行' : '删除列',
+                                EditorSymbol.trash,
+                                selected.length == count
+                                    ? null
+                                    : () => change(TableOperation.delete)),
+                            const SizedBox(width: 8),
+                          ] else
+                            const SizedBox(width: 3 * EditorUi.target + 8),
+                          button('撤销', EditorSymbol.undo,
+                              current > 0 ? () => move(-1) : null),
+                          button(
+                              '重做',
+                              EditorSymbol.redo,
+                              current + 1 < steps.length
+                                  ? () => move(1)
+                                  : null),
+                        ]),
                     Text('${table.rows} × ${table.columns}',
                         style: TextStyle(color: scheme.onSurfaceVariant)),
-                  ],
-                )),
-                // Reserve the same width even when a group is hidden.
-                // A long count must not reflow as selection changes.
-                if (selected.isNotEmpty && !byRow) ...[
-                  align(
-                      '左对齐', EditorSymbol.paragraphGroup, ColumnAlignment.left),
-                  align('居中', EditorSymbol.alignCenter, ColumnAlignment.center),
-                  align('右对齐', EditorSymbol.alignRight, ColumnAlignment.right),
-                  const SizedBox(width: 6),
-                ] else
-                  const SizedBox(width: 3 * EditorUi.target + 6),
-                if (selected.isNotEmpty) ...[
-                  button(
-                      byRow ? '在上方插入行' : '在左侧插入列',
-                      byRow ? EditorSymbol.rowAbove : EditorSymbol.columnLeft,
-                      () => change(TableOperation.before)),
-                  button(
-                      byRow ? '在下方插入行' : '在右侧插入列',
-                      byRow ? EditorSymbol.rowBelow : EditorSymbol.columnRight,
-                      () => change(TableOperation.after)),
-                  button(
-                      byRow ? '删除行' : '删除列',
-                      EditorSymbol.trash,
-                      selected.length == count
-                          ? null
-                          : () => change(TableOperation.delete)),
-                  const SizedBox(width: 8),
-                ] else
-                  const SizedBox(width: 3 * EditorUi.target + 8),
-                button('撤销', EditorSymbol.undo,
-                    current > 0 ? () => move(-1) : null),
-                button('重做', EditorSymbol.redo,
-                    current + 1 < steps.length ? () => move(1) : null),
-              ]),
+                  ]),
               body: Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: _StructureGrid(table, byRow, selected, select)),

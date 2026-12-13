@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:gpt_markdown/custom_widgets/bidi_rich_text.dart' show BidiText;
 import 'package:gpt_markdown/gpt_markdown.dart';
 
+import 'editor_controls.dart';
+
 Widget buildTaskCheckbox(
   BuildContext context,
   bool checked,
@@ -60,7 +62,6 @@ class _TaskRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final body = DefaultTextStyle.of(context).style.merge(style);
     final size = MarkdownTextScaling.fontSize(context, body.fontSize ?? 16);
     return Row(
@@ -70,24 +71,9 @@ class _TaskRow extends StatelessWidget {
         // Center the marker on the first line, including for multiline labels.
         // The checkbox paints no glyph for the preview finder to align.
         SizedBox(
-          width: size,
+          width: EditorCheckbox.side,
           height: size * (body.height ?? 1.2),
-          child: Center(
-            child: FittedBox(
-              child: SizedBox.square(
-                dimension: Checkbox.width,
-                child: Checkbox(
-                  value: checked,
-                  onChanged: null,
-                  fillColor: WidgetStatePropertyAll(
-                    checked ? scheme.onSurface : Colors.transparent,
-                  ),
-                  side: BorderSide(color: scheme.onSurface, width: 1.6),
-                  checkColor: scheme.surface,
-                ),
-              ),
-            ),
-          ),
+          child: Center(child: EditorCheckbox(value: checked, readOnly: true)),
         ),
         const SizedBox(width: 6),
         Flexible(child: label),

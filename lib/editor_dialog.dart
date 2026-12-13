@@ -26,7 +26,9 @@ class EditorDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final heading = Text(title, style: Theme.of(context).textTheme.titleMedium);
-    return Dialog(
+    // Fixed dialog sizes are based on desktop input and button density.
+    // Keep the form's entire hit area inside the scroll viewport.
+    final dialog = Dialog(
       alignment: Alignment.center,
       insetPadding: const EdgeInsets.all(8),
       child: SizedBox(
@@ -53,6 +55,12 @@ class EditorDialog extends StatelessWidget {
                   ]),
                 ]),
           )),
+    );
+    final theme = Theme.of(context);
+    if (theme.visualDensity == VisualDensity.compact) return dialog;
+    return Theme(
+      data: theme.copyWith(visualDensity: VisualDensity.compact),
+      child: dialog,
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:gpt_markdown/custom_widgets/bidi_rich_text.dart' show BidiText;
 import 'package:gpt_markdown/gpt_markdown.dart';
 
 import 'windows_typography.dart';
@@ -64,9 +65,61 @@ class PreviewTextConfig extends GptMarkdownConfig {
 
   @override
   Widget getRich(InlineSpan span,
-          {bool isRoot = false, bool ambientScaling = false}) =>
-      super.getRich(Platform.isWindows ? _styleSpan(span) : span,
-          isRoot: isRoot, ambientScaling: ambientScaling);
+      {bool isRoot = false, bool ambientScaling = false}) {
+    if (!Platform.isWindows) {
+      return super.getRich(span, isRoot: isRoot, ambientScaling: ambientScaling);
+    }
+    // gpt_markdown appends nested blocks to list labels after a hard break.
+    // Keep them at their intrinsic height, outside the label's fixed strut.
+    // A leading block (notably a task checkbox) belongs to its own builder.
+    if (span case TextSpan(text: null, style: null, children: final parts?)
+        when !isRoot && maxLines == null && scope == MarkdownScope.content) {
+      final block = parts.indexWhere((part) =>
+          part is RevealableSpan && part.children?.firstOrNull is BlockWidgetSpan);
+      final separator = block > 1 ? parts[block - 1] : null;
+      if (separator case TextSpan(text: '\n', children: null)) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            getRich(TextSpan(children: parts.sublist(0, block - 1)),
+                ambientScaling: ambientScaling),
+            super.getRich(TextSpan(children: parts.sublist(block)),
+                ambientScaling: ambientScaling),
+          ],
+        );
+      }
+    }
+    final styled = _styleSpan(span);
+    final body = style;
+    // Match EditableText's forced strut only for same-size text runs. Blocks,
+    // chips and raised/lowered spans need their own intrinsic line metrics.
+    if (scope != MarkdownScope.content || body == null ||
+        !styled.visitChildren((run) =>
+            run is TextSpan &&
+            (run.style?.fontSize == null || run.style?.fontSize == body.fontSize) &&
+            run.style?.textBaseline == null)) {
+      return super.getRich(styled, isRoot: isRoot, ambientScaling: ambientScaling);
+    }
+
+    // Get the renderer's paragraph before its nested scaling wrapper, then
+    // restore that wrapper after applying the same metrics to links and text.
+    final paragraph = super.getRich(styled, isRoot: isRoot, ambientScaling: true);
+    final strut = StrutStyle.fromTextStyle(body, forceStrutHeight: true);
+    final child = switch (paragraph) {
+      Text t => Text.rich(styled,
+          strutStyle: strut, textDirection: t.textDirection,
+          textScaler: t.textScaler, textAlign: t.textAlign,
+          maxLines: t.maxLines, overflow: t.overflow),
+      BidiText t => BidiText(styled,
+          bidiEnabled: t.bidiEnabled, inlineCodeRuns: t.inlineCodeRuns,
+          inlineTapRuns: t.inlineTapRuns, strutStyle: strut,
+          textDirection: t.textDirection, textScaler: t.textScaler,
+          textAlign: t.textAlign, maxLines: t.maxLines, overflow: t.overflow),
+      _ => paragraph,
+    };
+    return MarkdownTextScaling.wrap(child, enabled: isRoot || ambientScaling);
+  }
 
   @override
   PreviewTextConfig copyWith({

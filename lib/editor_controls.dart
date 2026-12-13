@@ -195,3 +195,89 @@ InputDecoration editorInputDecoration(BuildContext context, String hint) {
       hintText: hint,
       contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8));
 }
+
+/// Static mark shared by read-only Markdown tasks and dialog toggles.
+class EditorCheckbox extends StatefulWidget {
+  const EditorCheckbox(
+      {super.key,
+      required this.value,
+      this.onChanged,
+      this.readOnly = false,
+      this.label})
+      : assert(!readOnly || onChanged == null);
+  static const side = 18.0;
+  final bool value;
+  final bool readOnly;
+  final String? label;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  State<EditorCheckbox> createState() => _EditorCheckboxState();
+}
+
+class _EditorCheckboxState extends State<EditorCheckbox> {
+  bool hovered = false;
+  bool focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final enabled = widget.onChanged != null;
+    final activeHover = enabled && hovered;
+    final ink = !enabled && !widget.readOnly
+        ? theme.disabledColor
+        : widget.value
+            ? (activeHover ? colors.onSurfaceVariant : colors.onSurface)
+            : (activeHover ? colors.onSurface : colors.onSurfaceVariant);
+    final mark = Container(
+      width: EditorCheckbox.side,
+      height: EditorCheckbox.side,
+      decoration: BoxDecoration(
+          color: widget.value ? ink : Colors.transparent,
+          border: Border.all(color: ink, width: 1.5),
+          borderRadius: BorderRadius.circular(3),
+          boxShadow: enabled && focused
+              ? [
+                  BoxShadow(color: colors.primary, spreadRadius: 3),
+                  BoxShadow(color: colors.surface, spreadRadius: 2),
+                ]
+              : null),
+      child: IconTheme(
+          data: IconThemeData(color: colors.surface),
+          child: Opacity(
+              opacity: widget.value ? 1 : 0,
+              child: const EditorIcon(EditorSymbol.check, size: 15))),
+    );
+    void toggle() => widget.onChanged?.call(!widget.value);
+    return Semantics(
+      label: widget.label,
+      checked: widget.value,
+      enabled: enabled,
+      onTap: enabled ? toggle : null,
+      child: widget.readOnly
+          ? mark
+          : FocusableActionDetector(
+              enabled: enabled,
+              mouseCursor:
+                  enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+              onShowHoverHighlight: (v) => setState(() => hovered = v),
+              onShowFocusHighlight: (v) => setState(() => focused = v),
+              actions: {
+                ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+                  toggle();
+                  return null;
+                })
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: enabled ? toggle : null,
+                child: SizedBox.square(
+                    dimension: 40,
+                    child: Align(alignment: Alignment.centerLeft, child: mark)),
+              ),
+            ),
+    );
+  }
+}

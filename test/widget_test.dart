@@ -530,14 +530,16 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(tester.takeException(), isNull);
-        final boxes = find.byType(Checkbox);
-        final widgets = tester.widgetList<Checkbox>(boxes);
+        final boxes = find.byType(EditorCheckbox);
+        final widgets = tester.widgetList<EditorCheckbox>(boxes);
         expect(widgets.map((w) => w.value), [false, true, true]);
         expect(widgets.every((w) => w.onChanged == null), isTrue);
         final scheme = Theme.of(tester.element(boxes.first)).colorScheme;
         expect(scheme.brightness, brightness);
-        expect(widgets.last.checkColor, scheme.surface);
-        expect(widgets.last.fillColor!.resolve({}), scheme.onSurface);
+        final mark = find.descendant(of: boxes.last, matching: find.byType(Container));
+        expect((tester.widget<Container>(mark).decoration! as BoxDecoration).color, scheme.onSurface);
+        final check = find.descendant(of: boxes.last, matching: find.byType(EditorIcon));
+        expect(IconTheme.of(tester.element(check)).color, scheme.surface);
         expect(tester.getTopLeft(boxes.at(1)).dx, greaterThan(tester.getTopLeft(boxes.first).dx));
         expect(find.byType(UnorderedListView), findsOneWidget);
         expect(find.byType(OrderedListView), findsOneWidget);
@@ -555,7 +557,7 @@ void main() {
         await tester.tap(boxes.first);
         await tester.pump();
         expect(editor.text, source);
-        expect(tester.widget<Checkbox>(boxes.first).value, isFalse);
+        expect(tester.widget<EditorCheckbox>(boxes.first).value, isFalse);
       }
     });
   }
@@ -565,7 +567,7 @@ void main() {
     final field = find.byType(TextField);
     await tester.enterText(field, '- [x] Updated');
     await tester.pumpAndSettle();
-    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    expect(tester.widget<EditorCheckbox>(find.byType(EditorCheckbox)).value, isTrue);
     final editor = tester.widget<TextField>(field);
     editor.controller!.selection = const TextSelection(baseOffset: 6, extentOffset: 13);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -1272,7 +1274,7 @@ void main() {
     final original = doc.value;
     await ctrl(t, LogicalKeyboardKey.keyK);
     expect(find.text('插入超链接'), findsOneWidget);
-    expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+    expect(t.widget<EditorCheckbox>(find.byType(EditorCheckbox)).onChanged, isNull);
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
     expect(doc.value, original);
@@ -1328,7 +1330,7 @@ void main() {
       await t.tap(find.byTooltip('插入图片'));
       await t.pumpAndSettle();
       expect(find.text('插入图片'), findsOneWidget);
-      expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+      expect(t.widget<EditorCheckbox>(find.byType(EditorCheckbox)).onChanged, isNull);
       await t.enterText(find.byType(TextField).last, r'C:\照片\图 (1).png');
       await t.tap(find.text('插入'));
       await t.pumpAndSettle();
@@ -2176,6 +2178,51 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Windows body and nested paragraphs keep stable line metrics at 225%', (t) async {
+    t.view.devicePixelRatio = 2.25;
+    addTearDown(t.view.resetDevicePixelRatio);
+    await startApp(t, const MarkdownApp());
+    final field = find.byType(TextField);
+    for (final template in [
+      '@', 'Hello@', '好好好@', '第一行\n111\n@',
+      '- 111好好好\n@', '1. 第一行\n@', '- [ ] 第一行\n@',
+      '- 父项\n  - @', '- 父项\n  @\n  - 子项',
+      '> @', '> > @', '**@**', '*@*', '~~@~~', '[@](https://example.org)',
+    ]) {
+      double? original;
+      for (final sample in ['123', '123好好好']) {
+        final source = template.replaceFirst('@', sample);
+        await t.enterText(field, source);
+        await t.pumpAndSettle();
+        final editor = t.state<EditableTextState>(find.byType(EditableText)).renderEditable;
+        final paragraph = find.descendant(of: find.byType(SliverGptMarkdown),
+            matching: find.byWidgetPredicate((w) => w is RichText &&
+                w.text.toPlainText().contains(sample)));
+        final preview = t.renderObject<RenderParagraph>(paragraph);
+        final strut = preview.strutStyle!;
+        expect(strut.forceStrutHeight, isTrue, reason: source);
+        expect(strut.fontFamily, editor.strutStyle!.fontFamily);
+        expect(strut.fontSize, editor.strutStyle!.fontSize);
+        expect(strut.height, editor.strutStyle!.height);
+        final painter = TextPainter(text: preview.text, textDirection: TextDirection.ltr,
+            strutStyle: strut)..layout(maxWidth: preview.size.width);
+        final lines = painter.computeLineMetrics();
+        final y = preview.localToGlobal(Offset(0, lines.last.baseline)).dy;
+        painter.dispose();
+        expect(preview.size.height, closeTo(editor.preferredLineHeight * lines.length, .01));
+        original ??= y;
+        expect(y, closeTo(original, .01), reason: source);
+        if (source == preview.text.toPlainText()) {
+          final input = TextPainter(text: editor.text, textDirection: TextDirection.ltr,
+              strutStyle: editor.strutStyle)..layout(maxWidth: editor.size.width);
+          final baseline = input.computeLineMetrics().last.baseline;
+          input.dispose();
+          expect(y, closeTo(editor.localToGlobal(Offset(0, baseline)).dy, .01));
+        }
+      }
+    }
   }, skip: !Platform.isWindows);
 
   testWidgets('Split scrollbars share the same panel-edge margin after drag and DPI changes', (t) async {

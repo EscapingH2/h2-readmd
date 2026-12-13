@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown_reader/editor_controls.dart';
@@ -14,6 +15,28 @@ void main() {
     }
   });
   for (final brightness in Brightness.values) {
+    testWidgets('Checkbox toggles immediately by keyboard in $brightness', (t) async {
+      var checked = false;
+      await t.pumpWidget(MaterialApp(
+        theme: editorTheme(brightness, 'Segoe UI', const []),
+        home: Scaffold(body: StatefulBuilder(builder: (_, update) =>
+          EditorCheckbox(value: checked, label: '优先使用相对路径',
+              onChanged: (v) => update(() => checked = v)))),
+      ));
+      await t.pumpAndSettle();
+      final box = find.byType(EditorCheckbox);
+      expect(t.getSize(box), const Size.square(40));
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pumpAndSettle();
+      for (final expected in [true, false]) {
+        await t.sendKeyEvent(LogicalKeyboardKey.space);
+        await t.pump();
+        expect(checked, expected);
+        final mark = find.descendant(of: box, matching: find.byType(Opacity));
+        expect(t.widget<Opacity>(mark).opacity, expected ? 1 : 0);
+        expect(find.descendant(of: box, matching: find.byType(InkWell)), findsNothing);
+      }
+    });
     testWidgets('Shared button state colors and geometry in ${brightness.name}',
         (t) async {
       await t.pumpWidget(MaterialApp(

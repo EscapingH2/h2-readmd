@@ -124,9 +124,9 @@ class _LinkDialogState extends State<LinkDialog> {
               child: const EditorIcon(EditorSymbol.folder)),
         ]),
         Row(children: [
-          Checkbox(
+          EditorCheckbox(
               value: relative,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              label: '优先使用相对路径',
               onChanged: widget.document == null ? null : changeRelative),
           Flexible(
               child: Text(

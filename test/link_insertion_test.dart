@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:markdown_reader/editor_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/plusparse/inline_parser.dart';
@@ -76,6 +77,52 @@ void main() {
         '![](https://example.org/a%28b%29.png)');
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('Path option fits its own row at 440x258 in $brightness', (t) async {
+      await t.binding.setSurfaceSize(const Size(440, 258));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      for (final image in [false, true]) {
+        for (final saved in [false, true]) {
+          await t.pumpWidget(MaterialApp(
+            theme: ThemeData(brightness: brightness, platform: TargetPlatform.windows),
+            home: Scaffold(body: LinkDialog(
+              key: UniqueKey(), image: image, document: saved ? doc : null,
+              target: (range: TextRange.empty, label: '', address: null),
+              pickFile: () async => null,
+            )),
+          ));
+          await t.pumpAndSettle();
+          final checkbox = find.byType(EditorCheckbox);
+          final square = find.descendant(of: checkbox, matching: find.byType(Container));
+          final bounds = t.getRect(checkbox);
+          final address = t.getRect(find.byType(TextField).last);
+          final action = t.getRect(find.widgetWithText(TextButton, '插入'));
+          expect(t.getSize(square), const Size.square(18));
+          expect(t.getTopLeft(square).dx, address.left);
+          expect(bounds.size, const Size.square(40));
+          expect(bounds.top, greaterThanOrEqualTo(address.bottom));
+          expect(bounds.bottom, lessThanOrEqualTo(action.top));
+          final viewport = t.getRect(find.byType(SingleChildScrollView));
+          expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
+          final label = find.text(saved ? '优先使用相对路径' : '优先使用相对路径（保存文档后可用）');
+          expect(t.getSize(label).height, lessThan(bounds.height));
+          expect(t.getRect(label).right, lessThanOrEqualTo(viewport.right));
+          expect(t.widget<EditorCheckbox>(checkbox).value, saved);
+          expect(t.widget<EditorCheckbox>(checkbox).onChanged == null, !saved);
+          if (saved) {
+            await t.tap(square);
+            await t.pump();
+            expect(t.widget<EditorCheckbox>(checkbox).value, isFalse);
+            await t.tap(checkbox);
+            await t.pump();
+            expect(t.widget<EditorCheckbox>(checkbox).value, isTrue);
+          }
+          expect(t.takeException(), isNull);
+        }
+      }
+    }, skip: !Platform.isWindows);
+  }
+
   testWidgets('Image picker fills a basename and respects explicit empty alt text', (t) async {
     await t.pumpWidget(MaterialApp(home: Scaffold(body: LinkDialog(
       image: true, target: (range: TextRange.empty, label: '', address: null),
@@ -90,11 +137,18 @@ void main() {
     expect(fields.first.controller!.text, '山景 (1)#50%');
     expect(fields.last.controller!.text, '图示/山景%20%281%29%2350%25.jpg');
     await t.enterText(find.byType(TextField).first, '');
-    await t.tap(find.byType(Checkbox));
+    expect(find.byType(EditorCheckbox).hitTestable(), findsOneWidget);
+    await t.tap(find.byType(EditorCheckbox));
     await t.pumpAndSettle();
+    expect(t.widget<EditorCheckbox>(find.byType(EditorCheckbox)).value, isFalse);
+    expect(fields.last.controller!.text, startsWith('file:///'));
     await pick();
     expect(fields.first.controller!.text, isEmpty);
     expect(fields.last.controller!.text, startsWith('file:///C:/笔记/图示/'));
+    await t.tap(find.byType(EditorCheckbox));
+    await t.pumpAndSettle();
+    expect(t.widget<EditorCheckbox>(find.byType(EditorCheckbox)).value, isTrue);
+    expect(fields.last.controller!.text, '图示/山景%20%281%29%2350%25.jpg');
   }, skip: !Platform.isWindows);
 
   test('Complex selections and code are protected', () {
@@ -134,10 +188,17 @@ void main() {
     expect(fields.first.controller!.text, '报告 (1).txt');
     expect(fields.last.controller!.text, contains('%20%281%29.txt'));
     await t.enterText(find.byType(TextField).first, '自定');
-    await t.tap(find.byType(Checkbox));
+    expect(find.byType(EditorCheckbox).hitTestable(), findsOneWidget);
+    await t.tap(find.byType(EditorCheckbox));
     await t.pumpAndSettle();
+    expect(t.widget<EditorCheckbox>(find.byType(EditorCheckbox)).value, isFalse);
+    expect(fields.last.controller!.text, startsWith('file:///'));
     await pick();
     expect(fields.first.controller!.text, '自定');
     expect(fields.last.controller!.text, startsWith('file:///'));
+    await t.tap(find.byType(EditorCheckbox));
+    await t.pumpAndSettle();
+    expect(t.widget<EditorCheckbox>(find.byType(EditorCheckbox)).value, isTrue);
+    expect(fields.last.controller!.text, '报告%20%281%29.txt');
   }, skip: !Platform.isWindows);
 }

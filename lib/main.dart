@@ -899,7 +899,11 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
               : const TextStyle(fontFamily: 'monospace', fontSize: 15, height: 1.5),
           decoration: InputDecoration(
             isCollapsed: true,
-            hintText: '在这里粘贴或输入 Markdown…',
+            // InputDecorator includes even a hidden hint in its baseline.
+            // Keep Flutter's native hint styling only while the field is empty.
+            hintText: !Platform.isWindows || _controller.text.isEmpty
+                ? '在这里粘贴或输入 Markdown…'
+                : null,
             border: InputBorder.none,
             // InputDecorator pads outside EditableText's scroll viewport.
             // Keep Windows' vertical viewport flush with the preview pane;

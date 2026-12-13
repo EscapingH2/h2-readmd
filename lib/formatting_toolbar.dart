@@ -31,14 +31,14 @@ const _disabled = (
 
 class FormattingSession extends ValueNotifier<ToolbarStatus> {
   FormattingSession(this.editor) : super(_disabled) {
-    _previous = editor.value;
+    _committed = editor.value;
     editor.addListener(_changed);
     _refresh();
   }
 
   final TextEditingController editor;
   final _format = MarkdownFormatting();
-  late TextEditingValue _previous;
+  late TextEditingValue _committed;
   Timer? _refreshTimer;
   bool _visibleEditor = true;
   int _revision = 0;
@@ -63,11 +63,14 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
 
   void _changed() {
     final v = editor.value;
-    final textChanged = !identical(v.text, _previous.text);
-    _previous = v;
     _revision++;
+    // Preedit is not document content. Keep interpreting the last committed
+    // selection, but invalidate any captured command on every IME update.
+    if (!v.composing.isCollapsed) return;
+    final textChanged = !identical(v.text, _committed.text);
+    _committed = v;
     _format.invalidateTemplate(v);
-    if (textChanged && v.composing.isCollapsed && _visibleEditor) {
+    if (textChanged && _visibleEditor) {
       // Coalesce rapid input and key repeats; commands always recheck the
       // live snapshot synchronously, even while a refresh is pending.
       _refreshTimer ??= Timer(const Duration(milliseconds: 65), _refresh);
@@ -79,13 +82,13 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
   void _refresh() {
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    final current = editor.value.composing.isCollapsed ? target.value : _committed;
     value = _visibleEditor
         ? (
-            fenced: _format.inClosedFence(target.value),
-            sectionEnabled: target.value.selection.isValid &&
-                target.value.composing.isCollapsed,
-            inline: _format.status(target.value),
-            block: _format.blockStatus(target.value)
+            fenced: _format.inClosedFence(current),
+            sectionEnabled: current.selection.isValid,
+            inline: _format.status(current),
+            block: _format.blockStatus(current)
           )
         : _disabled;
   }
@@ -146,7 +149,9 @@ class FormattingToolbar extends StatefulWidget {
       required this.session,
       required this.onLink,
       required this.onTable,
+      required this.beforeMenu,
       required this.onCommand});
+  final void Function(FormatTarget, VoidCallback) beforeMenu;
   final void Function(FormatTarget, {bool image}) onLink;
   final void Function(FormatTarget, TableTarget, MarkdownTable?) onTable;
   final FormattingSession session;
@@ -158,6 +163,13 @@ class FormattingToolbar extends StatefulWidget {
 
 class _FormattingToolbarState extends State<FormattingToolbar> {
   FormatTarget? _pressed;
+  void _openMenu(VoidCallback open) {
+    widget.beforeMenu(_pressed ?? widget.session.target, () {
+      _pressed = null;
+      if (mounted) open();
+    });
+  }
+
   FormatTarget _takeTarget() {
     final target = _pressed ?? widget.session.target;
     _pressed = null;
@@ -199,6 +211,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
     final scheme = Theme.of(context).colorScheme;
     return EditorMenu(
         key: ValueKey(group),
+        beforeOpen: _openMenu,
         tip: group.tip,
         enabled: widget.session.editable,
         width: EditorUi.groupTrigger,
@@ -307,6 +320,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
         {double height = EditorUi.target, bool matchAnchorWidth = false}) {
       final available = commands.any(canRun);
       return EditorMenu(
+          beforeOpen: _openMenu,
           width: width,
           height: height,
           matchAnchorWidth: matchAnchorWidth,
@@ -347,6 +361,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
     Widget splitButton(BlockFormat f, EditorSymbol symbol, String tooltip,
             List<BlockFormat> actions) =>
         EditorSplitButton(
+          beforeOpen: _openMenu,
           actionKey: ValueKey(f),
           symbol: symbol,
           tip: menuTip(labels[f.index], canBlock(f)),
@@ -432,6 +447,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             insertButton(EditorSymbol.image, '插入图片', linkAction(image: true)),
             EditorMenu(
               width: EditorUi.target,
+              beforeOpen: _openMenu,
               tip: '插入表格',
               enabled: toolbar.sectionEnabled,
               face: const EditorIcon(EditorSymbol.table),

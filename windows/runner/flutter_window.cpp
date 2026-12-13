@@ -17,6 +17,9 @@ struct InputState {
   POINT caret{};
   bool has_caret = false;
   bool paste_key = false;
+  int ime_session = 0;
+  bool composing = false;
+  bool candidates = false;
 };
 std::map<HWND, InputState> input_states;
 
@@ -104,6 +107,31 @@ LRESULT CALLBACK InputSubclass(HWND hwnd, UINT message, WPARAM wparam,
       break;
   }
   auto& state = input_states[hwnd];
+  // Some IMEs show candidates before exposing preedit text to Flutter.
+  // Track the window's session, not the contents of the composition.
+  const bool opening = message == WM_IME_NOTIFY && wparam == IMN_OPENCANDIDATE;
+  const bool closing = message == WM_IME_NOTIFY && wparam == IMN_CLOSECANDIDATE;
+  auto* input = reinterpret_cast<flutter::MethodChannel<flutter::EncodableValue>*>(data);
+  if (opening || message == WM_IME_STARTCOMPOSITION) {
+    if (!state.composing && !state.candidates) {
+      ++state.ime_session;
+      input->InvokeMethod("imeStarted",
+          std::make_unique<flutter::EncodableValue>(state.ime_session));
+    }
+    if (opening) state.candidates = true;
+    else state.composing = true;
+  }
+  const bool leaving_window = message == WM_KILLFOCUS &&
+      reinterpret_cast<HWND>(wparam) != GetParent(hwnd);
+  const bool ending = message == WM_IME_ENDCOMPOSITION ||
+      (closing && !state.composing && state.candidates) ||
+      (leaving_window && (state.composing || state.candidates));
+  const int session = state.ime_session;
+  if (closing) state.candidates = false;
+  if (ending) {
+    state.composing = false;
+    state.candidates = false;
+  }
   // Clipboard history sends Ctrl+V, not WM_PASTE. Route physical and
   // synthesized Ctrl+V through one action before Flutter key redispatch.
   if (message == WM_KEYDOWN && wparam == 'V' &&
@@ -133,6 +161,11 @@ LRESULT CALLBACK InputSubclass(HWND hwnd, UINT message, WPARAM wparam,
     input_states.erase(hwnd);
   }
   const auto result = DefSubclassProc(hwnd, message, wparam, lparam);
+  // Let Flutter send its final editing value before acknowledging the end.
+  if (ending) {
+    input->InvokeMethod(message == WM_KILLFOCUS ? "imeAborted" : "imeEnded",
+        std::make_unique<flutter::EncodableValue>(session));
+  }
   // Flutter destroys its temporary caret on composition end. Recreate an
   // invisible accessibility/IME caret at the last editor position afterwards.
   if (message == WM_IME_ENDCOMPOSITION || message == WM_SETFOCUS) {
@@ -194,6 +227,21 @@ bool FlutterWindow::OnCreate() {
       RefreshSystemCaret(hwnd);
       InputTrace("native caret geometry applied");
       result->Success();
+    } else if (call.method_name() == "finishComposition") {
+      const HWND hwnd = flutter_controller_->view()->GetNativeWindow();
+      const auto* session = call.arguments() ? std::get_if<int>(call.arguments()) : nullptr;
+      const auto& state = input_states[hwnd];
+      bool restored = false;
+      if (session && *session == state.ime_session && GetFocus() == hwnd &&
+          (state.composing || state.candidates)) {
+        // Keep Flutter's text client attached for the IME's own commit or
+        // cancellation. Only move native focus inside this window.
+        const HWND frame = GetHandle();
+        SetFocus(frame);
+        if (GetFocus() == frame) SetFocus(hwnd);
+        restored = GetFocus() == hwnd;
+      }
+      result->Success(flutter::EncodableValue(restored));
     } else if (call.method_name() == "caretInactive") {
       HWND hwnd = flutter_controller_->view()->GetNativeWindow();
       input_states[hwnd].has_caret = false;

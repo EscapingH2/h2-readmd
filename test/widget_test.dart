@@ -316,7 +316,11 @@ void main() {
     await ctrl(t,LogicalKeyboardKey.keyZ);
     c.value = original.copyWith(composing: const TextRange(start: 1,end: 3));
     await t.pumpAndSettle();
-    expect(t.widget<IconButton>(code).onPressed,isNull);
+    expect(t.widget<IconButton>(code).onPressed,isNotNull);
+    await t.tap(code);
+    await t.pump();
+    expect(c.text, original.text);
+    expect(c.value.composing, const TextRange(start: 1,end: 3));
     c.value = original;
     await t.binding.setSurfaceSize(const Size(720,650));
     await t.pumpAndSettle();
@@ -477,10 +481,108 @@ void main() {
         composing: TextRange(start: 2, end: 3));
     await t.pump();
     final composing = c.value;
-    expect(t.widget<IconButton>(bold).onPressed, isNull);
+    expect(t.widget<IconButton>(bold).onPressed, isNotNull);
     await ctrl(t, LogicalKeyboardKey.keyB);
     expect(c.value, composing);
     expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
+  for (final commit in [true, false]) {
+    testWidgets('Formatting waits for native IME end (commit=$commit)', (t) async {
+      const channel = MethodChannel('h2readmd/desktop_input');
+      final messenger = t.binding.defaultBinaryMessenger;
+      Future<void> notify(String method) async {
+        await messenger.handlePlatformMessage(channel.name,
+            const StandardMethodCodec().encodeMethodCall(MethodCall(method, 9)), null);
+      }
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'finishComposition') return null;
+        expect(call.arguments, 9);
+        calls++;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await startApp(t, const MarkdownApp(initialText: '已提交'));
+      final field = t.widget<TextField>(find.byType(TextField));
+      final doc = field.controller!;
+      field.focusNode!.requestFocus();
+      doc.selection = const TextSelection.collapsed(offset: 3);
+      await t.pumpAndSettle();
+      final original = doc.value;
+      await notify('imeStarted');
+      if (commit) {
+        t.testTextInput.updateEditingValue(const TextEditingValue(
+          text: '已提交ni', selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 3, end: 5)));
+      }
+      await t.pump();
+      final intermediate = doc.value;
+      if (commit) {
+        await t.tap(find.byKey(const ValueKey(BlockFormat.bullet)));
+      } else {
+        await ctrl(t, LogicalKeyboardKey.keyB);
+      }
+      await t.pump();
+      expect(calls, 1);
+      expect(doc.value, intermediate);
+      if (commit) {
+        t.testTextInput.updateEditingValue(intermediate.copyWith(composing: TextRange.empty));
+      }
+      final finished = doc.value;
+      expect(finished.text, commit ? '已提交ni' : original.text);
+      await notify('imeEnded');
+      await t.pumpAndSettle();
+      final formatted = doc.value;
+      expect(formatted.text, commit ? '- 已提交ni' : '已提交****');
+      expect(field.focusNode!.hasFocus, isTrue);
+      await ctrl(t, LogicalKeyboardKey.keyZ);
+      expect(doc.value, finished);
+      await ctrl(t, LogicalKeyboardKey.keyY);
+      expect(doc.value, formatted);
+    }, skip: !Platform.isWindows);
+  }
+
+  testWidgets('A late IME end or changed selection cannot execute a pending format', (t) async {
+    const channel = MethodChannel('h2readmd/desktop_input');
+    final messenger = t.binding.defaultBinaryMessenger;
+    Future<void> notify(String method, int id) async {
+      await messenger.handlePlatformMessage(channel.name,
+          const StandardMethodCodec().encodeMethodCall(MethodCall(method, id)), null);
+    }
+    messenger.setMockMethodCallHandler(channel, (call) async =>
+        call.method == 'finishComposition' ? true : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await startApp(t, const MarkdownApp(initialText: '正文'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    field.focusNode!.requestFocus();
+    await t.pumpAndSettle();
+    final doc = field.controller!;
+    doc.selection = const TextSelection.collapsed(offset: 2);
+    await notify('imeStarted', 1);
+    await t.tap(find.byTooltip('段落样式'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    await notify('imeEnded', 1);
+    await t.pumpAndSettle();
+    expect(find.text('标题1'), findsNothing);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await notify('imeStarted', 2);
+    await ctrl(t, LogicalKeyboardKey.keyI);
+    doc.selection = const TextSelection.collapsed(offset: 0);
+    await notify('imeEnded', 2);
+    await t.pumpAndSettle();
+    expect(doc.text, '正文');
+    expect(doc.selection.extentOffset, 0);
+    await notify('imeStarted', 3);
+    await t.tap(find.byTooltip('段落样式'));
+    await t.pump();
+    expect(find.text('标题1'), findsNothing);
+    await notify('imeEnded', 3);
+    await t.pumpAndSettle();
+    await t.tap(find.text('标题1'));
+    await t.pumpAndSettle();
+    expect(doc.text, '# 正文');
   }, skip: !Platform.isWindows);
 
   testWidgets('Format overflow uses the editor selection and preview mode is read-only', (t) async {
@@ -1093,7 +1195,11 @@ void main() {
     await t.pumpAndSettle();
     bool disabled() => t.widget<IconButton>(find.byWidgetPredicate(
         (w) => w is IconButton && w.tooltip == '插入图片')).onPressed == null;
-    expect(disabled(), isTrue);
+    expect(disabled(), isFalse);
+    await t.tap(find.byTooltip('插入图片'));
+    await t.pump();
+    expect(find.byType(Dialog), findsNothing);
+    expect(doc.value.composing, const TextRange(start: 1, end: 2));
     doc.clearComposing();
     await t.tap(find.byTooltip('预览'));
     await t.pumpAndSettle();

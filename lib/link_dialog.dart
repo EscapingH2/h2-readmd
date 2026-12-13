@@ -123,19 +123,12 @@ class _LinkDialogState extends State<LinkDialog> {
               onPressed: picking ? null : browse,
               child: const EditorIcon(EditorSymbol.folder)),
         ]),
-        Row(children: [
-          EditorCheckbox(
-              value: relative,
-              label: '优先使用相对路径',
-              onChanged: widget.document == null ? null : changeRelative),
-          Flexible(
-              child: Text(
-                  widget.document == null ? '优先使用相对路径（保存文档后可用）' : '优先使用相对路径',
-                  style: TextStyle(
-                      color: widget.document == null
-                          ? scheme.onSurfaceVariant
-                          : scheme.onSurface))),
-        ]),
+        EditorCheckbox(
+            value: relative,
+            label: widget.document == null
+                ? '优先使用相对路径（保存文档后可用）'
+                : '优先使用相对路径',
+            onChanged: widget.document == null ? null : changeRelative),
         if (error != null) Text(error!, style: TextStyle(color: scheme.error)),
       ])),
     );

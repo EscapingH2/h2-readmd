@@ -188,6 +188,62 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
   late final DocumentHistory _documentUndo;
   late final FormattingSession _formatting;
 
+  int? _imeSession;
+  Completer<FormatTarget?>? _endingIme;
+
+  // Only the IME replacement may change during a pending command.
+  bool _matchesImeResult(TextEditingValue before, TextEditingValue after) {
+    if (!after.composing.isCollapsed || !after.selection.isValid) return false;
+    if (before.text == after.text && before.selection == after.selection) return true;
+    final range = before.composing.isCollapsed ? before.selection : before.composing;
+    if (!range.isValid || !after.selection.isCollapsed) return false;
+    final end = after.text.length - (before.text.length - range.end);
+    return end >= range.start && after.selection.extentOffset == end &&
+        after.text.startsWith(range.textBefore(before.text)) &&
+        after.text.endsWith(range.textAfter(before.text));
+  }
+
+  // Keep ordinary commands synchronous. During composition the native view
+  // must report the end *and* Flutter must have accepted a final editing value.
+  Future<void> _withFinalInput(FormatTarget captured, ValueChanged<FormatTarget> run) async {
+    if (_endingIme != null || _handlingExit || _exitCommitted ||
+        !_formatting.editable || captured != _formatting.target) {
+      return;
+    }
+    final id = _imeSession;
+    if (id == null && captured.value.composing.isCollapsed) {
+      run(captured);
+      return;
+    }
+    FormatTarget? finalTarget;
+    if (id != null && _editorFocus.hasFocus) {
+      final end = _endingIme = Completer<FormatTarget?>();
+      try {
+        final restored = await _desktopInput.invokeMethod<bool>('finishComposition', id);
+        if (restored == true) {
+          finalTarget = await end.future.timeout(const Duration(seconds: 1), onTimeout: () => null);
+        }
+      } on PlatformException {
+        // An unavailable input context must never authorize a stale command.
+      } on MissingPluginException {
+        // No native confirmation.
+      } finally {
+        _endingIme = null;
+      }
+    }
+    if (!mounted || _handlingExit || _exitCommitted ||
+        ModalRoute.of(context)?.isCurrent != true || !_formatting.editable) {
+      return;
+    }
+    if (finalTarget == null || _imeSession != null || !_editorFocus.hasFocus ||
+        finalTarget != _formatting.target || !_matchesImeResult(captured.value, finalTarget.value)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先结束输入法组词，再执行操作。')));
+      return;
+    }
+    run(finalTarget);
+  }
+
   Future<String?> _pickLinkFile(bool image) async {
     final picked = await _files.pickFiles(allowedExtensions: image ? localImageExtensions : const []);
     return picked == null || picked.isEmpty ? null : picked.first.fileSystemPath;
@@ -214,7 +270,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }
   }
 
-  Future<void> _insertLink(FormatTarget captured, {bool image = false}) async {
+  void _insertLink(FormatTarget target, {bool image = false}) =>
+      _withFinalInput(target, (current) => _showLinkDialog(current, image));
+
+  Future<void> _showLinkDialog(FormatTarget captured, bool image) async {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview ||
         _queryFocus.hasFocus || _replacementFocus.hasFocus ||
         !captured.value.composing.isCollapsed) {
@@ -246,7 +305,10 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }
   }
 
-  void _format(FormatCommand command, FormatTarget target) {
+  void _format(FormatCommand command, FormatTarget target) =>
+      _withFinalInput(target, (current) => _applyFormat(command, current));
+
+  void _applyFormat(FormatCommand command, FormatTarget target) {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview) return;
     try {
       final next = _formatting.execute(command, target);
@@ -500,7 +562,19 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     if (Platform.isWindows) {
       _desktopInput.setMethodCallHandler((call) async {
         _inputTrace(() => 'Dart native request=${call.method} focus=${_editorFocus.hasFocus} view=$_view');
-        if (call.method == 'paste' && mounted && !_handlingExit && !_exitCommitted) {
+        if (call.method == 'imeStarted') {
+          final pending = _endingIme;
+          if (pending != null && !pending.isCompleted) pending.complete(null);
+          _imeSession = call.arguments as int;
+        } else if (call.method == 'imeEnded' || call.method == 'imeAborted') {
+          if (_imeSession == call.arguments) {
+            _imeSession = null;
+            final pending = _endingIme;
+            if (pending != null && !pending.isCompleted) {
+              pending.complete(call.method == 'imeEnded' ? _formatting.target : null);
+            }
+          }
+        } else if (call.method == 'paste' && mounted && !_handlingExit && !_exitCommitted) {
           // The native Ctrl+V bridge also serves fields on dialog routes.
           final focus = FocusManager.instance.primaryFocus;
           final input = focus?.context?.findAncestorStateOfType<EditableTextState>();
@@ -928,8 +1002,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }, child: Focus(canRequestFocus: false, onKeyEvent: (_, event) {
       final keys = HardwareKeyboard.instance;
       if (!_editorFocus.hasFocus || _view == ViewMode.preview || !keys.isControlPressed ||
-          keys.isAltPressed || keys.isShiftPressed || keys.isMetaPressed ||
-          !_controller.value.composing.isCollapsed) {
+          keys.isAltPressed || keys.isShiftPressed || keys.isMetaPressed) {
         return KeyEventResult.ignored;
       }
       if (event.logicalKey == EditorShortcut.link.key) {
@@ -1140,10 +1213,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
               SizedBox.square(dimension: slot, child: EditorAction(
                 tip: tip, onPressed: callback, child: EditorIcon(icon),
               ));
-          final canEdit = _view != ViewMode.preview && _controller.value.composing.isCollapsed;
+          final canEdit = _view != ViewMode.preview;
           void historyAction(VoidCallback change) {
-            change();
-            _editorFocus.requestFocus();
+            _withFinalInput(_formatting.target, (_) {
+              change();
+              _editorFocus.requestFocus();
+            });
           }
           final controls = Row(children: [
             action(EditorShortcut.save.tip('保存'), EditorSymbol.save, _busy ? null : () => _save()),
@@ -1153,7 +1228,9 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             ])),
             _toolbarMore(),
             const SizedBox(width: EditorUi.regionGap),
-            Expanded(child: FormattingToolbar(session: _formatting, onLink: _insertLink, onTable: _table, onCommand: _format)),
+            Expanded(child: FormattingToolbar(session: _formatting,
+                beforeMenu: (target, open) => _withFinalInput(target, (_) => open()),
+                onLink: _insertLink, onTable: _table, onCommand: _format)),
             const SizedBox(width: EditorUi.regionGap),
             _viewControl(ViewMode.both, '分栏', EditorSymbol.columns),
             _viewControl(ViewMode.editor, '编辑', EditorSymbol.edit),

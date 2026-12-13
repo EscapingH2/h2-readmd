@@ -46,7 +46,6 @@ class PreviewOrderedItem extends StatelessWidget {
         .style
         .merge(config.style)
         .copyWith(
-            fontWeight: FontWeight.w100,
             fontFeatures: const [FontFeature.tabularFigures()]);
     // Preserve the renderer's baseline, scaling and non-selectable marker.
     var extra = 0.0;

@@ -1,3 +1,4 @@
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -25,7 +26,8 @@ void main() {
       ));
       await t.pumpAndSettle();
       final box = find.byType(EditorCheckbox);
-      expect(t.getSize(box), const Size.square(40));
+      expect(t.getSize(box).height, 40);
+      expect(t.getRect(box).right, t.getRect(find.text('优先使用相对路径')).right);
       await t.sendKeyEvent(LogicalKeyboardKey.tab);
       await t.pumpAndSettle();
       for (final expected in [true, false]) {
@@ -37,6 +39,45 @@ void main() {
         expect(find.descendant(of: box, matching: find.byType(InkWell)), findsNothing);
       }
     });
+    testWidgets('Checkbox label shares hover, semantics and one click in $brightness', (t) async {
+      var taps = 0;
+      await t.pumpWidget(MaterialApp(
+        theme: editorTheme(brightness, 'Segoe UI', const []),
+        home: Scaffold(body: Center(child: EditorCheckbox(value: false,
+            label: '相对路径', onChanged: (_) => taps++))),
+      ));
+      await t.pumpAndSettle();
+      final box = find.byType(EditorCheckbox);
+      final label = find.text('相对路径');
+      final mark = find.descendant(of: box, matching: find.byType(Container));
+      Color edge() => ((t.widget<Container>(mark).decoration! as BoxDecoration)
+          .border! as Border).top.color;
+      final normal = edge();
+      final color = t.widget<Text>(label).style!.color;
+      expect(t.getSemantics(box).label, '相对路径');
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      final pos = t.getCenter(label);
+      await mouse.moveTo(pos);
+      await t.pump();
+      final hover = edge();
+      expect(hover, isNot(normal));
+      for (final point in [t.getCenter(mark), t.getTopLeft(label) + const Offset(-4, 4), pos]) {
+        await mouse.moveTo(point);
+        await t.pump();
+        expect(edge(), hover);
+        expect(t.widget<Text>(label).style!.color, color);
+      }
+      await mouse.down(pos);
+      await t.pump();
+      await mouse.up();
+      await t.pump();
+      expect(taps, 1);
+      await mouse.moveTo(t.getRect(box).centerRight + const Offset(5, 0));
+      await t.pump();
+      expect(edge(), normal);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
     testWidgets('Shared button state colors and geometry in ${brightness.name}',
         (t) async {
       await t.pumpWidget(MaterialApp(

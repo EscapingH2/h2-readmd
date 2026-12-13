@@ -99,14 +99,24 @@ void main() {
           final action = t.getRect(find.widgetWithText(TextButton, '插入'));
           expect(t.getSize(square), const Size.square(18));
           expect(t.getTopLeft(square).dx, address.left);
-          expect(bounds.size, const Size.square(40));
+          expect(bounds.height, 40);
           expect(bounds.top, greaterThanOrEqualTo(address.bottom));
           expect(bounds.bottom, lessThanOrEqualTo(action.top));
           final viewport = t.getRect(find.byType(SingleChildScrollView));
           expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
           final label = find.text(saved ? '优先使用相对路径' : '优先使用相对路径（保存文档后可用）');
           expect(t.getSize(label).height, lessThan(bounds.height));
-          expect(t.getRect(label).right, lessThanOrEqualTo(viewport.right));
+          final text = t.getRect(label);
+          expect(text.right, lessThanOrEqualTo(viewport.right));
+          expect(text.right, bounds.right);
+          expect(text.left - t.getRect(square).right, 8);
+          expect(text.center.dy, t.getCenter(square).dy);
+          for (final pos in [text.center, text.centerLeft - const Offset(4, 0)]) {
+            final before = t.widget<EditorCheckbox>(checkbox).value;
+            await t.tapAt(pos);
+            await t.pump();
+            expect(t.widget<EditorCheckbox>(checkbox).value, saved ? !before : before);
+          }
           expect(t.widget<EditorCheckbox>(checkbox).value, saved);
           expect(t.widget<EditorCheckbox>(checkbox).onChanged == null, !saved);
           if (saved) {

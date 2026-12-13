@@ -32,6 +32,7 @@ class EditorAction extends StatelessWidget {
 class EditorSplitButton extends StatefulWidget {
   const EditorSplitButton({
     super.key,
+    this.beforeOpen,
     required this.actionKey,
     required this.symbol,
     required this.tip,
@@ -43,6 +44,7 @@ class EditorSplitButton extends StatefulWidget {
   });
 
   static const arrowWidth = 20.0;
+  final void Function(VoidCallback)? beforeOpen;
   final Key actionKey;
   final EditorSymbol symbol;
   final String tip, menuTip;
@@ -103,6 +105,7 @@ class _EditorSplitButtonState extends State<EditorSplitButton> {
                               onPressed: widget.onPressed,
                               child: EditorIcon(widget.symbol))))),
               EditorMenu(
+                  beforeOpen: widget.beforeOpen,
                   statesController: arrowStates,
                   tip: widget.menuTip,
                   face: const EditorIcon(EditorSymbol.down, size: 14),
@@ -217,6 +220,7 @@ class EditorCheckbox extends StatefulWidget {
 
 class _EditorCheckboxState extends State<EditorCheckbox> {
   bool hovered = false;
+  bool pressed = false;
   bool focused = false;
 
   @override
@@ -224,7 +228,7 @@ class _EditorCheckboxState extends State<EditorCheckbox> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final enabled = widget.onChanged != null;
-    final activeHover = enabled && hovered;
+    final activeHover = enabled && (hovered || pressed);
     final ink = !enabled && !widget.readOnly
         ? theme.disabledColor
         : widget.value
@@ -251,6 +255,7 @@ class _EditorCheckboxState extends State<EditorCheckbox> {
     );
     void toggle() => widget.onChanged?.call(!widget.value);
     return Semantics(
+      container: true,
       label: widget.label,
       checked: widget.value,
       enabled: enabled,
@@ -273,9 +278,22 @@ class _EditorCheckboxState extends State<EditorCheckbox> {
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
                 onTap: enabled ? toggle : null,
-                child: SizedBox.square(
-                    dimension: 40,
-                    child: Align(alignment: Alignment.centerLeft, child: mark)),
+                onTapDown: enabled ? (_) => setState(() => pressed = true) : null,
+                onTapCancel: enabled ? () => setState(() => pressed = false) : null,
+                onTapUp: enabled ? (_) => setState(() => pressed = false) : null,
+                child: ExcludeSemantics(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 40),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      mark,
+                      if (widget.label case final label?) ...[
+                        const SizedBox(width: 8),
+                        Flexible(child: Text(label, style: TextStyle(
+                            color: enabled ? colors.onSurface : colors.onSurfaceVariant))),
+                      ],
+                    ]),
+                  ),
+                ),
               ),
             ),
     );

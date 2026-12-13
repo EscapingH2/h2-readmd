@@ -17,6 +17,7 @@ class EditorMenu extends StatefulWidget {
       required this.items,
       required this.width,
       this.style,
+      this.beforeOpen,
       this.statesController,
       this.matchAnchorWidth = false,
       this.height = EditorUi.target});
@@ -25,6 +26,7 @@ class EditorMenu extends StatefulWidget {
   final Widget face;
   final bool enabled;
   // Built once per opening so command handlers retain the opening selection.
+  final void Function(VoidCallback)? beforeOpen;
   final EditorMenuItemsBuilder items;
   final double width, height;
   final bool matchAnchorWidth;
@@ -105,7 +107,15 @@ class _EditorMenuState extends State<EditorMenu>
                           fade.status != AnimationStatus.reverse) {
                         controller.close();
                       } else {
-                        controller.open();
+                        void show() {
+                          if (mounted && widget.enabled) controller.open();
+                        }
+                        final prepare = widget.beforeOpen;
+                        if (prepare == null) {
+                          show();
+                        } else {
+                          prepare(show);
+                        }
                       }
                     })),
       overlayBuilder: _overlay);

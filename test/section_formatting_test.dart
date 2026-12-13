@@ -11,7 +11,7 @@ void main() {
   test('Templates keep the sentence intact and follow local line endings', () {
     for (final (input, offset, expected, caret) in [
       ('', 0, '```\n\n```', 4),
-      ('中文', 1, '中文\n```\n\n```', 7),
+      ('中文', 2, '中文\n```\n\n```', 7),
       ('a\r\n\r\nb', 3, 'a\r\n```\r\n\r\n```\r\nb', 8),
       ('a\r\nb', 4, 'a\r\nb\r\n```\r\n\r\n```', 11)
     ]) {
@@ -79,13 +79,42 @@ void main() {
       ('', 0, '---'),
       ('a\n\n', 3, 'a\n\n---'),
       ('a\n\nb', 2, 'a\n\n---\n\nb'),
-      ('# title\r\n- item', 2, '# title\r\n\r\n---\r\n\r\n- item'),
-      ('a\n> text', 0, 'a\n\n---\n\n> text'),
-      ('a\n```\nx\n```', 0, 'a\n\n---\n\n```\nx\n```'),
-      ('~~~\nx\n~~~', 8, '~~~\nx\n~~~\n\n---')
+      ('# title\r\n- item', 7, '# title\r\n\r\n---\r\n\r\n- item'),
+      ('a\n> text', 1, 'a\n\n---\n\n> text'),
+      ('a\n```\nx\n```', 1, 'a\n\n---\n\n```\nx\n```'),
+      ('~~~\nx\n~~~', 9, '~~~\nx\n~~~\n\n---')
     ]) {
       expect(engine.apply(v(source, caret), rule).text, expected);
     }
-    expect(engine.apply(v('a\nb\nc', 4, 0), rule).text, 'a\nb\n\n---\n\nc');
+    expect(() => engine.apply(v('a\nb\nc', 4, 0), rule),
+        throwsA(isA<FormatUnavailable>()));
+  });
+
+  test(
+      'Line-end insertion and cache distinguish mid-line, selections and unwrap',
+      () {
+    for (final text in ['abcd', '[link](url)', '![alt](path)', '中文\r\n后']) {
+      final end = text.split('\r').first.length;
+      for (final cmd in [code, rule]) {
+        for (final pos in [1, end, 0, end]) {
+          final value = v(text, pos);
+          expect(engine.blockOptions(value).enabled & cmd.bit != 0, pos == end);
+          if (pos == end) {
+            expect(engine.apply(value, cmd).text,
+                startsWith(text.substring(0, end)));
+          } else {
+            expect(() => engine.apply(value, cmd),
+                throwsA(isA<FormatUnavailable>()));
+          }
+        }
+        expect(engine.apply(v('a\n  \nb', 3), cmd).text,
+            contains(cmd == code ? '```' : '---'));
+      }
+    }
+    final selected = v('abc', 2, 1);
+    expect(engine.blockOptions(selected).enabled & rule.bit, 0);
+    expect(engine.apply(selected, code).text, '```\nabc\n```');
+    final inside = v('~~~\nabc\n~~~', 5);
+    expect(engine.apply(inside, code).text, 'abc');
   });
 }

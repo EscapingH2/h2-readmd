@@ -328,13 +328,22 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey(BlockFormat.codeBlock)), findsOneWidget);
     final rule = find.byKey(const ValueKey(BlockFormat.rule));
+    expect(t.widget<IconButton>(rule).onPressed, isNull);
+    expect(find.byTooltip('分隔线'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    c.selection = TextSelection.collapsed(offset: c.text.length);
+    final atEnd = c.value;
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('区块格式'));
+    await t.pumpAndSettle();
     await t.ensureVisible(rule);
     await t.pumpAndSettle();
     await t.tapAt(t.getCenter(rule));
     await t.pumpAndSettle();
     expect(c.text,'first\nsecond\n\n---');
     await ctrl(t,LogicalKeyboardKey.keyZ);
-    expect(c.value,original);
+    expect(c.value,atEnd);
     await t.binding.setSurfaceSize(const Size(1200,800));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('预览'));
@@ -466,6 +475,11 @@ void main() {
       expect(button(cmd).onPressed, isNull, reason: '$cmd');
     }
     expect(button(BlockFormat.codeBlock).isSelected, isTrue);
+    for (final tip in ['加粗 (Ctrl+B)', '斜体 (Ctrl+I)', '删除线', '行内代码',
+      '段落样式', '无序列表', '有序列表', '任务列表', '任务状态', '增加一级引用',
+      '引用选项', '代码块', '分隔线', '插入超链接 (Ctrl+K)', '插入图片', '插入表格']) {
+      expect(find.byTooltip(tip), findsOneWidget, reason: tip);
+    }
     const channel = MethodChannel('h2readmd/desktop_input');
     final messenger = t.binding.defaultBinaryMessenger;
     var finishes = 0;
@@ -1425,6 +1439,63 @@ void main() {
     expect(doc.value,second);
   },skip: !Platform.isWindows);
 
+  testWidgets('Nested link emphasis keeps the preview click destination', (t) async {
+    const channel = MethodChannel('h2readmd/document_links');
+    final calls = <MethodCall>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await startApp(t, const MarkdownApp(
+        initialText: '[file](folder/a%20b.txt)', initialPath: r'C:\notes\a.md'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    field.focusNode!.requestFocus();
+    field.controller!.selection = const TextSelection.collapsed(offset: 3);
+    await t.pumpAndSettle();
+    await ctrl(t, LogicalKeyboardKey.keyB);
+    await ctrl(t, LogicalKeyboardKey.keyI);
+    await t.tap(find.byTooltip('删除线'));
+    await t.pumpAndSettle();
+    final label = find.descendant(of: find.byType(SliverGptMarkdown),
+        matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'file'));
+    final paragraph = t.renderObject<RenderParagraph>(label.first);
+    await t.tapAt(glyphBounds(paragraph, 0, 4).center);
+    await t.pumpAndSettle();
+    expect(calls.single.arguments, r'C:\notes\folder\a b.txt');
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Link and image emphasis shares shortcuts, activation and undo', (t) async {
+    const link = '[标签](https://example.org/a)';
+    const image = '![图](image.png)';
+    await startApp(t, const MarkdownApp(initialText: '$link $image'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final doc = field.controller!;
+    field.focusNode!.requestFocus();
+    for (final object in [link, image]) {
+      final start = doc.text.indexOf(object);
+      doc.selection = object == link
+          ? TextSelection.collapsed(offset: start + 2)
+          : TextSelection(baseOffset: start + object.length, extentOffset: start);
+      await t.pumpAndSettle();
+      final before = doc.value;
+      IconButton button(InlineFormat f) => t.widget<IconButton>(find.byKey(ValueKey(f)));
+      expect(button(InlineFormat.code).onPressed, isNull);
+      await ctrl(t,LogicalKeyboardKey.keyB);
+      expect(doc.text, contains('**$object**'));
+      expect(button(InlineFormat.bold).isSelected, isTrue);
+      final after = doc.value;
+      await ctrl(t,LogicalKeyboardKey.keyZ);
+      expect(doc.value,before);
+      await ctrl(t,LogicalKeyboardKey.keyY);
+      expect(doc.value,after);
+      await t.tap(find.byTooltip('加粗 (Ctrl+B)'));
+      await t.pumpAndSettle();
+      expect(doc.value,before);
+    }
+  }, skip: !Platform.isWindows);
+
   testWidgets('Hyperlink shortcut edits, cancels and undoes a reverse selection', (t) async {
     await startApp(t, const MarkdownApp(initialText: '前文字后'));
     final field = t.widget<TextField>(find.byType(TextField));
@@ -1877,10 +1948,25 @@ void main() {
       bool enabled(String tip) => t.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tip)).onPressed != null;
       expect(enabled('撤销 (Ctrl+Z)'), isFalse);
       expect(enabled('重做 (Ctrl+Y)'), isFalse);
+      final editable = t.state<EditableTextState>(find.byType(EditableText));
+      final highlight = editable.renderEditable.selectionColor;
+      expect(highlight, isNotNull);
+      void checkVisible() {
+        expect(c.value, original);
+        expect(editable.renderEditable.selectionColor, highlight);
+        expect(field.focusNode!.hasFocus, isTrue);
+      }
+      await click('文字格式');
+      checkVisible();
+      await click('插入');
+      checkVisible();
       await click('区块格式');
+      checkVisible();
       await click('段落格式');
+      checkVisible();
       expect(find.byKey(const ValueKey(BlockFormat.rule)), findsNothing);
       await click('段落样式');
+      checkVisible();
       final last = find.text('标题6');
       await t.ensureVisible(last); await t.pumpAndSettle();
       await t.tap(last); await t.pumpAndSettle();

@@ -236,16 +236,17 @@ extension BlockFormatting on MarkdownFormatting {
 
   BlockStatus blockStatus(TextEditingValue v) => blockOptions(v).state;
 
-  // Prefix and fence ownership depend on the selected lines, not the
-  // character offset. Reuse the decision while the caret stays on a line.
+  // Line operations depend on the rows and on whether a caret is at
+  // an insertion boundary. Moving within the same context reuses the plan.
   BlockOptions blockOptions(TextEditingValue v) {
     var enabled = 0;
     var fenced = false;
     try {
       final (first, last) = _range(v);
-      final key = (first, last, v.selection.isCollapsed);
-      if (_recentBlocks case (final a, final b, final caret, final result)
-          when (a, b, caret) == key) {
+      final key =
+          (first, last, v.selection.isCollapsed, _insertionPoint(v, last));
+      if (_recentBlocks case (final previous, final result)
+          when previous == key) {
         return result;
       }
 
@@ -295,7 +296,7 @@ extension BlockFormatting on MarkdownFormatting {
         enabled |= cmd.bit;
       }
       final result = (state: state, enabled: enabled, fenced: fenced);
-      _recentBlocks = (first, last, v.selection.isCollapsed, result);
+      _recentBlocks = (key, result);
       return result;
     } on FormatUnavailable catch (e) {
       return (

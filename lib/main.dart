@@ -1237,7 +1237,7 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
             ])),
             _toolbarMore(),
             const SizedBox(width: EditorUi.regionGap),
-            Expanded(child: FormattingToolbar(session: _formatting,
+            Expanded(child: FormattingToolbar(session: _formatting, editorFocus: _editorFocus,
                 beforeMenu: (target, open) => _withFinalInput(target, (_) => open()),
                 onLink: _insertLink, onTable: _table, onCommand: _format)),
             const SizedBox(width: EditorUi.regionGap),

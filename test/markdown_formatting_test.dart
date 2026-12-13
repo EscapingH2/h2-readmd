@@ -61,6 +61,94 @@ void main() {
     final unsafe = select('这是**粗体**', '是*');
     expect(() => engine.apply(unsafe, bold), throwsA(isA<FormatUnavailable>()));
   });
+  test('Link and image objects keep source, caret, active styles and direction',
+      () {
+    for (final obj in [
+      r'[外部](https://example.org/a%20b)',
+      r'![a\]b](目录/图.png)',
+      '[文](a(b).pdf)'
+    ]) {
+      final engine = MarkdownFormatting();
+      final source = '前 $obj 后';
+      final original = caret(source, source.indexOf('(') + 2);
+      var value = original;
+      var bits = 0;
+      final styles = [bold, italic, InlineFormat.strike];
+      for (final cmd in [...styles, ...styles.reversed]) {
+        final before = engine.status(value);
+        expect(before.enabled & code.bit, 0);
+        expect(
+            () => engine.apply(value, code), throwsA(isA<FormatUnavailable>()));
+        value = engine.apply(value, cmd);
+        bits ^= cmd.bit;
+        expect(value.text, contains(obj));
+        expect(value.selection.isCollapsed, isTrue);
+        expect(value.selection.start - value.text.indexOf(obj),
+            original.selection.start - 2);
+        expect(engine.status(value).active, bits, reason: value.text);
+        final target = engine.linkTarget(value, image: obj.startsWith('!'));
+        expect(target.range.textInside(value.text), obj);
+      }
+      expect(value, original);
+      for (final cmd in styles) {
+        final selected = select(source, obj, reverse: true);
+        final result = engine.apply(selected, cmd);
+        expect(result.selection.baseOffset,
+            greaterThan(result.selection.extentOffset));
+        expect(result.selection.textInside(result.text), obj);
+        expect(engine.status(result).active, cmd.bit);
+        expect(engine.apply(result, cmd), selected);
+      }
+      expect(
+          engine
+              .status(select(source, obj.substring(1, obj.length - 1)))
+              .enabled,
+          0);
+      final touching = caret('左$obj右', 3);
+      expect(engine.status(touching).enabled & italic.bit, 0);
+      expect(() => engine.apply(touching, italic),
+          throwsA(isA<FormatUnavailable>()));
+      expect(engine.apply(touching, bold).text, '左**$obj**右');
+    }
+  });
+
+  test('Adjacent crossing emphasis keeps all four visible styles on reparse',
+      () {
+    for (final letters in ['hhhh', '普通中文', 'abcd']) {
+      final engine = MarkdownFormatting();
+      final pair = engine.apply(
+          TextEditingValue(
+              text: letters,
+              selection: const TextSelection(baseOffset: 1, extentOffset: 3)),
+          bold);
+      final result = engine.apply(
+          TextEditingValue(
+              text: pair.text,
+              selection:
+                  TextSelection(baseOffset: pair.text.length, extentOffset: 4)),
+          italic);
+      expect(result.text.replaceAll(RegExp('[*_]'), ''), letters);
+      expect(engine.apply(result, italic).text, pair.text);
+      final tail = letters[3];
+      final prefix = '${letters[0]}**${letters[1]}*${letters[2]}***';
+      final last = engine.apply(TextEditingValue(
+          text: '$prefix$tail',
+          selection: TextSelection(baseOffset: prefix.length, extentOffset: prefix.length + 1)), italic);
+      expect(last.text, '${prefix}_${tail}_');
+      final styles = [0, bold.bit, bold.bit | italic.bit, italic.bit];
+      final positions = RegExp('[^*_]').allMatches(result.text).toList();
+      for (var i = 0; i < positions.length; i++) {
+        final m = positions[i];
+        final selected = TextEditingValue(
+            text: result.text,
+            selection: TextSelection(baseOffset: m.start, extentOffset: m.end));
+        expect(engine.status(selected).active, styles[i], reason: result.text);
+      }
+      expect(result.selection.baseOffset,
+          greaterThan(result.selection.extentOffset));
+    }
+  });
+
   test('Empty pairs toggle only at the original insertion point', () {
     final engine = MarkdownFormatting();
     final v = caret('', 0);

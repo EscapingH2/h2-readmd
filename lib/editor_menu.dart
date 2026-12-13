@@ -18,6 +18,7 @@ class EditorMenu extends StatefulWidget {
       required this.width,
       this.style,
       this.beforeOpen,
+      this.selectionOwner,
       this.statesController,
       this.matchAnchorWidth = false,
       this.height = EditorUi.target});
@@ -27,6 +28,9 @@ class EditorMenu extends StatefulWidget {
   final bool enabled;
   // Built once per opening so command handlers retain the opening selection.
   final void Function(VoidCallback)? beforeOpen;
+  // Keep the selected editor in the focus chain while the panel handles
+  // keyboard navigation. TextField stops painting its selection on blur.
+  final FocusNode? selectionOwner;
   final EditorMenuItemsBuilder items;
   final double width, height;
   final bool matchAnchorWidth;
@@ -53,10 +57,13 @@ class _EditorMenuState extends State<EditorMenu>
     final items = widget.items(context);
     if (items.isEmpty) return; // The anchor may have opened a dialog instead.
     setState(() => entries = items);
-    previousFocus = FocusManager.instance.primaryFocus;
+    final owner = widget.selectionOwner;
+    final keepSelection = owner != null && owner.hasFocus;
+    previousFocus = keepSelection ? owner : FocusManager.instance.primaryFocus;
     if (!menu.isOpen) show();
     fade.forward();
-    FocusScope.of(context).requestFocus(scope);
+    final parent = keepSelection ? owner : FocusScope.of(context);
+    parent.requestFocus(scope);
   }
 
   void close(VoidCallback hide) {
@@ -128,7 +135,8 @@ class _EditorMenuState extends State<EditorMenu>
         SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
       }, child: FocusScope(node: scope, child: _MenuList(entries))),
     );
-    return CustomSingleChildLayout(
+    final owner = widget.selectionOwner;
+    final layout = CustomSingleChildLayout(
       delegate: _PanelPosition(info.anchorRect),
       child: AnimatedBuilder(
           animation: fade,
@@ -152,6 +160,8 @@ class _EditorMenuState extends State<EditorMenu>
                           : null,
                       child: panel)))),
     );
+    if (owner == null || previousFocus != owner) return layout;
+    return Focus(parentNode: owner, canRequestFocus: false, child: layout);
   }
 }
 

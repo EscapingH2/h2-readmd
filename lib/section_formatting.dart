@@ -115,13 +115,20 @@ extension SectionFormatting on MarkdownFormatting {
     }
   }
 
+  bool _insertionPoint(TextEditingValue v, int last) {
+    if (!v.selection.isCollapsed) return false;
+    final row = _row(last);
+    return row.prefix.blank ||
+        v.selection.start == row.start + row.prefix.raw.length;
+  }
+
   // Validate the original rows only. A non-null range means unwrap, not insert.
   (int, int)? _sectionPlan(
       TextEditingValue v, BlockFormat cmd, int first, int last) {
     final a = _row(first), b = _row(last);
     if (cmd == BlockFormat.rule) {
-      if (a.fenceLine case final open?) {
-        if (first != open && first != _close(open)) throw _uncertainFence;
+      if (!_insertionPoint(v, last)) {
+        throw const FormatUnavailable('请将光标放在行末或空白行。');
       }
       if (b.fenceLine case final open?) {
         if (_close(open) != last) throw _uncertainFence;
@@ -136,6 +143,9 @@ extension SectionFormatting on MarkdownFormatting {
       if (_inside(v, first, last, opener, close)) {
         return (opener, close);
       }
+    }
+    if (v.selection.isCollapsed && !_insertionPoint(v, last)) {
+      throw const FormatUnavailable('请将光标放在行末或空白行，或选择要转换的内容。');
     }
     for (var i = first; i <= last; i++) {
       final open = _row(i).fenceLine;

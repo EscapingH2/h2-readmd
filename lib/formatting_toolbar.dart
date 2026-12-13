@@ -176,6 +176,7 @@ class FormattingToolbar extends StatefulWidget {
   const FormattingToolbar(
       {super.key,
       required this.session,
+      required this.editorFocus,
       required this.onLink,
       required this.onTable,
       required this.beforeMenu,
@@ -184,6 +185,7 @@ class FormattingToolbar extends StatefulWidget {
   final void Function(FormatTarget, {bool image}) onLink;
   final void Function(FormatTarget, TableTarget, MarkdownTable?) onTable;
   final FormattingSession session;
+  final FocusNode editorFocus;
   final void Function(FormatCommand, FormatTarget) onCommand;
 
   @override
@@ -240,6 +242,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
     final scheme = Theme.of(context).colorScheme;
     return EditorMenu(
         key: ValueKey(group),
+        selectionOwner: widget.editorFocus,
         beforeOpen: _openMenu,
         tip: group.tip,
         enabled: switch (group) {
@@ -286,14 +289,11 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
     final scheme = Theme.of(context).colorScheme;
     final canRun = toolbar.allows;
     bool active(InlineFormat f) => state.active & f.bit != 0;
-    String tip(InlineFormat f) => [
-          switch (f) {
-            InlineFormat.bold => EditorShortcut.bold.tip(f.label),
-            InlineFormat.italic => EditorShortcut.italic.tip(f.label),
-            _ => f.label,
-          },
-          if (!canRun(f)) state.reason ?? protectedFormat,
-        ].join('  ');
+    String tip(InlineFormat f) => switch (f) {
+          InlineFormat.bold => EditorShortcut.bold.tip(f.label),
+          InlineFormat.italic => EditorShortcut.italic.tip(f.label),
+          _ => f.label,
+        };
     const labels = [
       '正文',
       '标题1',
@@ -342,10 +342,6 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
           ];
         };
 
-    String menuTip(String tip, bool available) => available
-        ? tip
-        : '$tip · ${block.reason ?? '当前选区不适用'}';
-
     Widget menu(
         String tooltip, Widget face, double width, List<FormatCommand> commands,
         {double height = EditorUi.target, bool matchAnchorWidth = false}) {
@@ -355,7 +351,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
           width: width,
           height: height,
           matchAnchorWidth: matchAnchorWidth,
-          tip: menuTip(tooltip, available),
+          tip: tooltip,
           enabled: available,
           face: DefaultTextStyle.merge(
               style: TextStyle(
@@ -381,9 +377,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 dimension: EditorUi.target,
                 child: EditorAction(
                     buttonKey: ValueKey(f),
-                    tip: canRun(f)
-                        ? labels[f.index]
-                        : '${labels[f.index]} · ${block.reason ?? protectedFormat}',
+                    tip: labels[f.index],
                     selected: canRun(f) && blockActive(f),
                     onPressed: canRun(f)
                         ? () => execute(f, captured ?? _takeTarget())
@@ -395,11 +389,11 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
           beforeOpen: _openMenu,
           actionKey: ValueKey(f),
           symbol: symbol,
-          tip: menuTip(labels[f.index], canRun(f)),
+          tip: labels[f.index],
           selected: canRun(f) && blockActive(f),
           onPressed:
               canRun(f) ? () => execute(f, captured ?? _takeTarget()) : null,
-          menuTip: menuTip(tooltip, actions.any(canRun)),
+          menuTip: tooltip,
           menuEnabled: actions.any(canRun),
           items: itemsFor(actions),
         );

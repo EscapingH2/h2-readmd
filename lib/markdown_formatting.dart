@@ -181,7 +181,17 @@ class _InlineLine {
     };
   }
 
-  List<_Atom> selected(int start, int end) {
+  // Links and images are indivisible source atoms. Boundaries just outside
+  // the brackets remain ordinary insertion points.
+  _Atom? objectAt(int caret) {
+    if (plain) return null;
+    final i = indexAt(caret);
+    if (i == atoms.length) return null;
+    final a = atoms[i];
+    return a.opaque && a.start < caret ? a : null;
+  }
+
+  List<_Atom> selected(int start, int end, {bool wholeObject = false}) {
     checkEdge(start);
     checkEdge(end);
     if (start == end) return const [];
@@ -191,7 +201,9 @@ class _InlineLine {
         i++) {
       result.add(atoms[i]);
     }
-    if (result.any((a) => a.opaque)) throw _protected;
+    if (result.any((a) => a.opaque) && !(wholeObject && result.length == 1)) {
+      throw _protected;
+    }
     if (start != end && result.isEmpty) throw _ambiguous;
     return result;
   }
@@ -256,7 +268,7 @@ class MarkdownFormatting {
   int scannedLines = 0;
   int parsedLines = 0;
   (int, _Row)? _recent;
-  (int, int, bool, BlockOptions)? _recentBlocks;
+  ((int, int, bool, bool), BlockOptions)? _recentBlocks;
   (int, int, TableTarget?)? _recentTable;
 
   // Verify the unchanged prefix before retaining fence checkpoints. A
@@ -469,7 +481,13 @@ class MarkdownFormatting {
           final line = statusOnly && row.plain
               ? _InlineLine.plain(row.content)
               : _parse(row.content);
-          parts.add((offset: row.body, line: line, lo: lo, hi: hi));
+          final object = s.isCollapsed ? line.objectAt(lo) : null;
+          parts.add((
+            offset: row.body,
+            line: line,
+            lo: object?.start ?? lo,
+            hi: object?.end ?? hi
+          ));
         }
       }
       if (s.end <= row.end ||
@@ -517,7 +535,21 @@ class MarkdownFormatting {
           active = 0;
           continue;
         }
-        final selected = p.line.selected(p.lo, p.hi);
+        final selected = p.line.selected(p.lo, p.hi, wholeObject: true);
+        if (selected.length == 1 && selected.single.opaque) {
+          enabled &= ~InlineFormat.code.bit;
+          // Both ends of a Markdown link are punctuation. A single star
+          // against a word cannot flank it. An existing outer style can
+          // supply its own delimiters, so only reject bare objects here.
+          final object = selected.single;
+          bool boundary(int c) =>
+              md.isUnicodeWhitespace(c) || md.isUnicodePunctuation(c);
+          if (object.tags.isEmpty &&
+              (!boundary(md.codePointBefore(p.line.text, object.start)) ||
+                  !boundary(md.codePointAt(p.line.text, object.end)))) {
+            enabled &= ~InlineFormat.italic.bit;
+          }
+        }
         if (p.lo == p.hi) {
           final current = p.line.at(p.lo).fold(0, (v, t) => v | t.format.bit);
           active &= current;
@@ -563,7 +595,8 @@ class MarkdownFormatting {
           selection: TextSelection.collapsed(offset: at));
     }
     final remove = state.active & f.bit != 0;
-    if (s.isCollapsed && !remove) {
+    final parts = _parts(v, statusOnly: s.isCollapsed && !remove);
+    if (s.isCollapsed && !remove && parts.single.lo == parts.single.hi) {
       final next = TextEditingValue(
           text: v.text.replaceRange(s.start, s.start, f.marker * 2),
           selection:
@@ -571,7 +604,6 @@ class MarkdownFormatting {
       _template = (next, f);
       return next;
     }
-    final parts = _parts(v);
     final out = StringBuffer();
     var cursor = 0, start = -1, end = -1;
     for (final p in parts) {
@@ -583,6 +615,12 @@ class MarkdownFormatting {
       cursor = p.offset + p.line.text.length;
     }
     out.write(v.text.substring(cursor));
+    if (s.isCollapsed && parts.single.lo != parts.single.hi) {
+      // Restore the caret at the same offset inside the untouched object.
+      final p = parts.single;
+      final caret = start + (s.start - p.offset - p.lo);
+      start = end = caret;
+    }
     final forward = s.baseOffset <= s.extentOffset;
     return TextEditingValue(
         text: out.toString(),
@@ -604,7 +642,7 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
     lo = enclosing.start;
     hi = enclosing.end;
   }
-  final selected = line.selected(lo, hi);
+  final selected = line.selected(lo, hi, wholeObject: true);
   if (!remove && selected.every((a) => a.space || a.has(format))) {
     return (text: line.text, lo: p.lo, hi: p.hi);
   }
@@ -690,7 +728,17 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
   // Trying inside/outside existing emphasis handles both **bold *inner***
   // and an italic run nested inside a newly bold selection. Reparse before
   // committing: an adjacent delimiter must not restyle unselected prose.
-  for (final outer in [true, false]) {
+  // If closing and opening emphasis would join into a single star run,
+  // try a different delimiter for the new run. The same parser round-trip
+  // below must validate every atom, including neighbours outside the edit.
+  final alternatives =
+      (format == InlineFormat.bold || format == InlineFormat.italic) &&
+          original.contains('*');
+  for (final (outer, separate) in [
+    (true, false),
+    (false, false),
+    if (alternatives) ...[(false, true), (true, true)],
+  ]) {
     final added = _Tag(format, format.marker, -1);
     final stacks = <List<_Tag>>[];
     for (var i = from; i <= to; i++) {
@@ -745,12 +793,22 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
           identical(stack[common], open[common])) {
         common++;
       }
+      final afterStar = open.length > common
+          ? closers[common].endsWith('*')
+          : j == 0 && left > 0 && original[left - 1] == '*';
       while (open.length > common) {
         open.removeLast();
         result.write(closers.removeLast());
       }
       for (final t in stack.skip(common)) {
         var marker = t.marker;
+        if (separate &&
+            afterStar &&
+            open.length == common &&
+            t.format == InlineFormat.italic &&
+            marker == '*') {
+          marker = '_';
+        }
         var pad = '';
         if (t.format == InlineFormat.code) {
           var k = j + 1;

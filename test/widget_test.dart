@@ -1439,6 +1439,48 @@ void main() {
     expect(doc.value,second);
   },skip: !Platform.isWindows);
 
+  TextStyle previewLabelStyle(WidgetTester t, String label) {
+    final rich = find.descendant(of: find.byType(SliverGptMarkdown),
+        matching: find.byWidgetPredicate((w) =>
+            w is RichText && w.text.toPlainText().contains(label)));
+    final span = t.renderObject<RenderParagraph>(rich.first).text;
+    final pos = span.toPlainText().indexOf(label);
+    return span.getSpanForPosition(TextPosition(offset: pos))!.style!;
+  }
+
+  testWidgets('Struck links retain both decorations, color, copy and find', (t) async {
+    const source = '[plain](a) ~~[struck](b)~~';
+    await startApp(t, const MarkdownApp(initialText: source));
+    await t.tap(find.byTooltip('预览'));
+    await t.pumpAndSettle();
+    final plain = previewLabelStyle(t, 'plain');
+    final struck = previewLabelStyle(t, 'struck');
+    expect(plain.decoration, TextDecoration.underline);
+    expect(struck.color, plain.color);
+    expect(struck.decoration!.contains(TextDecoration.underline), isTrue);
+    expect(struck.decoration!.contains(TextDecoration.lineThrough), isTrue);
+    String? copied;
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final region = t.state<SelectableRegionState>(find.byType(SelectableRegion));
+    region.selectAll();
+    region.contextMenuButtonItems.firstWhere((item) => item.type == ContextMenuButtonType.copy).onPressed!();
+    await t.pump();
+    expect(copied, 'plain struck');
+    await ctrl(t, LogicalKeyboardKey.keyF);
+    await t.enterText(find.widgetWithText(TextField, '查找内容'), 'struck');
+    await t.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    final overlay = find.byWidgetPredicate((w) =>
+        w is CustomPaint && w.foregroundPainter is PreviewFindPainter);
+    expect((t.widget<CustomPaint>(overlay).foregroundPainter! as PreviewFindPainter)
+        .currentGlyphBox(), isNotNull);
+  }, skip: !Platform.isWindows);
+
   testWidgets('Nested link emphasis keeps the preview click destination', (t) async {
     const channel = MethodChannel('h2readmd/document_links');
     final calls = <MethodCall>[];
@@ -1461,6 +1503,11 @@ void main() {
     final label = find.descendant(of: find.byType(SliverGptMarkdown),
         matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'file'));
     final paragraph = t.renderObject<RenderParagraph>(label.first);
+    final style = previewLabelStyle(t, 'file');
+    expect(style.fontWeight, FontWeight.bold);
+    expect(style.fontStyle, FontStyle.italic);
+    expect(style.decoration!.contains(TextDecoration.underline), isTrue);
+    expect(style.decoration!.contains(TextDecoration.lineThrough), isTrue);
     await t.tapAt(glyphBounds(paragraph, 0, 4).center);
     await t.pumpAndSettle();
     expect(calls.single.arguments, r'C:\notes\folder\a b.txt');

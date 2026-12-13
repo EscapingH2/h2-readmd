@@ -697,25 +697,36 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
   // Re-emit only the intersecting formatted runs. Raw spelling outside this
   // island (including escaped punctuation, indentation and EOLs) is copied.
   var left = atoms[first].start, right = atoms[last].end;
-  for (final a in [atoms[first], atoms[last]]) {
-    for (final t in a.tags) {
+  void include(_Atom atom) {
+    for (final t in atom.tags) {
       left = math.min(left, t.start);
       right = math.max(right, t.end);
     }
   }
+
+  include(atoms[first]);
+  include(atoms[last]);
   // Include the neighbouring delimiter pair when it touches this edit.
   // Extend to its outer envelope so nested tags are re-emitted in full.
   final adjacent = <_Tag>{};
-  if (!remove && format != InlineFormat.code) {
-    for (final index in [first - 1, last + 1]) {
+  if (format != InlineFormat.code) {
+    for (final (index, edge) in [(first - 1, first), (last + 1, last)]) {
       if (index < 0 || index >= atoms.length) continue;
-      final tags = atoms[index].tags;
-      for (final tag in tags) {
-        if (tag.format == format && (tag.end == lo || tag.start == hi)) {
-          adjacent.add(tag);
-          for (final t in tags) {
-            left = math.min(left, t.start);
-            right = math.max(right, t.end);
+      final neighbour = atoms[index];
+      if (remove) {
+        // An overlap may have split a surviving style into two runs.
+        // Include its neighbour so we can rejoin it without a delimiter collision.
+        if (neighbour.tags.any((t) =>
+            t.format != format &&
+            t.format != InlineFormat.code &&
+            atoms[edge].has(t.format))) {
+          include(neighbour);
+        }
+      } else {
+        for (final tag in neighbour.tags) {
+          if (tag.format == format && (tag.end == lo || tag.start == hi)) {
+            adjacent.add(tag);
+            include(neighbour);
           }
         }
       }
@@ -787,10 +798,17 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
     final offsets = <int>[], ends = <int>[];
     for (var j = 0; j <= stacks.length; j++) {
       final stack = j < stacks.length ? stacks[j] : const <_Tag>[];
+      final reconnect = remove &&
+          format != InlineFormat.code &&
+          from + j >= first &&
+          from + j <= last + 1;
       var common = 0;
       while (common < stack.length &&
           common < open.length &&
-          identical(stack[common], open[common])) {
+          (identical(stack[common], open[common]) ||
+              (reconnect &&
+                  stack[common].format != InlineFormat.code &&
+                  stack[common].format == open[common].format))) {
         common++;
       }
       final afterStar = open.length > common
@@ -805,9 +823,8 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
         if (separate &&
             afterStar &&
             open.length == common &&
-            t.format == InlineFormat.italic &&
-            marker == '*') {
-          marker = '_';
+            marker.startsWith('*')) {
+          marker = '_' * marker.length;
         }
         var pad = '';
         if (t.format == InlineFormat.code) {

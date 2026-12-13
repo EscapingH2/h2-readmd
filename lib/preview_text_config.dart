@@ -121,6 +121,22 @@ class PreviewTextConfig extends GptMarkdownConfig {
     return MarkdownTextScaling.wrap(child, enabled: isRoot || ambientScaling);
   }
 
+  // gpt_markdown supplies a fully styled label whose underline replaces
+  // the enclosing decoration. Combine them before it builds the text runs,
+  // keeping the original link span, hit target and hover colors.
+  TextStyle? _linkLabelStyle(TextStyle? label) {
+    final outer = style?.decoration;
+    if (label == null ||
+        outer == null ||
+        !outer.contains(TextDecoration.lineThrough)) {
+      return label ?? style;
+    }
+    return label.copyWith(decoration: TextDecoration.combine([
+      label.decoration ?? TextDecoration.underline,
+      TextDecoration.lineThrough,
+    ]));
+  }
+
   @override
   PreviewTextConfig copyWith({
     style,
@@ -172,7 +188,9 @@ class PreviewTextConfig extends GptMarkdownConfig {
     scope,
   }) =>
       PreviewTextConfig(
-        style: style ?? this.style,
+        style: scope == MarkdownScope.linkLabel
+            ? _linkLabelStyle(style)
+            : style ?? this.style,
         textDirection: textDirection ?? this.textDirection,
         onLinkTap: onLinkTap ?? this.onLinkTap,
         textAlign: textAlign ?? this.textAlign,

@@ -149,6 +149,57 @@ void main() {
     }
   });
 
+  // Select by visible character, excluding the surrounding delimiters.
+  TextEditingValue run(String text, int first, int last) {
+    final positions = RegExp('[a-z]').allMatches(text).toList();
+    return TextEditingValue(
+        text: text,
+        selection: TextSelection(
+            baseOffset: positions[last].end,
+            extentOffset: positions[first].start));
+  }
+
+  test('Crossing italic then bold separates adjacent bold delimiters', () {
+    final engine = MarkdownFormatting();
+    final first = engine.apply(run('hhhh', 1, 2), italic);
+    final both = engine.apply(run(first.text, 2, 3), bold);
+    expect(both.text, 'h*h**h***__h__');
+    expect(engine.apply(both, bold).text, first.text);
+  });
+
+  for (final a in [bold, italic, InlineFormat.strike]) {
+    for (final b in [bold, italic, InlineFormat.strike]) {
+      if (a == b) continue;
+      test('Overlap and adjacency: $a then $b', () {
+        final engine = MarkdownFormatting();
+        void verify(TextEditingValue v, List<int> styles) {
+          expect(v.text.replaceAll(RegExp('[*_~]'), ''), 'abcd');
+          for (var i = 0; i < styles.length; i++) {
+            expect(engine.status(run(v.text, i, i)).active, styles[i],
+                reason: v.text);
+          }
+        }
+
+        final first = engine.apply(run('abcd', 1, 2), a);
+        final both = engine.apply(run(first.text, 2, 3), b);
+        verify(both, [0, a.bit, a.bit | b.bit, b.bit]);
+        expect(both.selection.baseOffset,
+            greaterThan(both.selection.extentOffset));
+        final right = engine.apply(run('abcd', 2, 3), b);
+        final reversed = engine.apply(run(right.text, 1, 2), a);
+        verify(reversed, [0, a.bit, a.bit | b.bit, b.bit]);
+        final withoutB = engine.apply(both, b);
+        verify(withoutB, [0, a.bit, a.bit, 0]);
+        final withoutA = engine.apply(run(both.text, 1, 2), a);
+        verify(withoutA, [0, 0, b.bit, b.bit]);
+        expect(engine.apply(run(withoutA.text, 2, 3), b).text, 'abcd');
+        final adjacent = engine.apply(run(first.text, 3, 3), b);
+        verify(adjacent, [0, a.bit, a.bit, b.bit]);
+        expect(engine.apply(adjacent, b).text, first.text);
+      });
+    }
+  }
+
   test('Empty pairs toggle only at the original insertion point', () {
     final engine = MarkdownFormatting();
     final v = caret('', 0);

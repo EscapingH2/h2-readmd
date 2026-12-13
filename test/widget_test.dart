@@ -428,6 +428,11 @@ void main() {
     expect(c.text, '> 甲\n> > 乙');
     await ctrl(t, LogicalKeyboardKey.keyY);
     expect(c.text, '甲\n乙');
+    expect(t.widget<EditorSplitButton>(find.byWidgetPredicate(
+        (w) => w is EditorSplitButton && w.actionKey == const ValueKey(BlockFormat.quote))).menuEnabled, isFalse);
+    // Restore the quote before testing the folded decrease action.
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(c.text, '> 甲\n> > 乙');
     await t.binding.setSurfaceSize(const Size(600, 250));
     await t.pumpAndSettle();
     expect(find.byTooltip('任务状态'), findsNothing);
@@ -439,12 +444,62 @@ void main() {
     await t.tap(find.text('减少一级引用'));
     await t.pumpAndSettle();
     expect(find.byTooltip('引用选项'), findsNothing);
+    expect(c.text, '甲\n> 乙');
     await t.tap(find.byTooltip('段落格式'));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey(BlockFormat.quote)));
     await t.pumpAndSettle();
-    expect(c.text, '> 甲\n> 乙');
+    expect(c.text, '> 甲\n> > 乙');
     expect(t.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Unavailable shortcuts and buttons agree inside fences and empty pairs', (t) async {
+    await startApp(t, const MarkdownApp(initialText: '~~~\nabc\n~~~'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    final doc = field.controller!;
+    field.focusNode!.requestFocus();
+    doc.selection = const TextSelection.collapsed(offset: 5);
+    await t.pumpAndSettle();
+    final before = doc.value;
+    IconButton button(FormatCommand f) => t.widget<IconButton>(find.byKey(f is InlineFormat ? ValueKey(f) : ValueKey(f as BlockFormat)));
+    for (final cmd in <FormatCommand>[...InlineFormat.values, BlockFormat.bullet, BlockFormat.ordered, BlockFormat.rule]) {
+      expect(button(cmd).onPressed, isNull, reason: '$cmd');
+    }
+    expect(button(BlockFormat.codeBlock).isSelected, isTrue);
+    const channel = MethodChannel('h2readmd/desktop_input');
+    final messenger = t.binding.defaultBinaryMessenger;
+    var finishes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'finishComposition') finishes++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<void> notify(String method) =>
+        messenger.handlePlatformMessage(channel.name,
+            const StandardMethodCodec().encodeMethodCall(MethodCall(method, 6)), null);
+    await notify('imeStarted');
+    for (final key in [LogicalKeyboardKey.keyB, LogicalKeyboardKey.keyI, LogicalKeyboardKey.keyK]) {
+      await ctrl(t, key);
+      expect(doc.value, before);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+    }
+    expect(finishes, 0);
+    await notify('imeEnded');
+    await t.tap(find.byKey(const ValueKey(BlockFormat.codeBlock)));
+    await t.pumpAndSettle();
+    expect(doc.text, 'abc');
+    await ctrl(t, LogicalKeyboardKey.keyI);
+    expect(doc.text, 'a**bc');
+    expect(button(InlineFormat.italic).isSelected, isTrue);
+    expect(button(BlockFormat.codeBlock).onPressed, isNull);
+    expect(button(BlockFormat.rule).onPressed, isNull);
+    await ctrl(t, LogicalKeyboardKey.keyI);
+    expect(doc.text, 'abc');
+    await ctrl(t, LogicalKeyboardKey.keyZ);
+    expect(doc.text, 'a**bc');
+    await ctrl(t, LogicalKeyboardKey.keyY);
+    expect(doc.text, 'abc');
   }, skip: !Platform.isWindows);
 
   testWidgets('Inline commands share state, preserve reverse selection and undo separately', (t) async {
@@ -1601,11 +1656,11 @@ void main() {
       return {'path': r'C:\docs\menu.md', 'version': 'saved'};
     });
     addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
-    await startApp(t, const MarkdownApp(initialText: 'first line\nsecond', initialPath: r'C:\docs\menu.md', initialVersion: 'opened'));
+    await startApp(t, const MarkdownApp(initialText: '> first line\nsecond', initialPath: r'C:\docs\menu.md', initialVersion: 'opened'));
     final field = t.widget<TextField>(find.byType(TextField));
     final c = field.controller!;
     field.focusNode!.requestFocus();
-    c.selection = const TextSelection(baseOffset: 5, extentOffset: 0);
+    c.selection = const TextSelection(baseOffset: 7, extentOffset: 2);
     await t.pumpAndSettle();
     final original = c.value;
     Future<void> click(String tip) async {
@@ -1626,7 +1681,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey(InlineFormat.bold)));
     await t.pumpAndSettle();
     expect(find.text('减少一级引用'), findsNothing);
-    expect(c.text, '**first** line\nsecond');
+    expect(c.text, '> **first** line\nsecond');
     expect(c.selection.baseOffset, greaterThan(c.selection.extentOffset));
     expect(field.focusNode!.hasFocus, isTrue);
     await click('段落样式');
@@ -1661,10 +1716,10 @@ void main() {
     testWidgets('Menu label column is shared in ${brightness.name}', (t) async {
       t.platformDispatcher.platformBrightnessTestValue = brightness;
       addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
-      await startApp(t, const MarkdownApp(initialText: '- [x] 完成'));
+      await startApp(t, const MarkdownApp(initialText: '> - [x] 完成'));
       final field = t.widget<TextField>(find.byType(TextField));
       field.focusNode!.requestFocus();
-      field.controller!.selection = const TextSelection.collapsed(offset: 7);
+      field.controller!.selection = const TextSelection.collapsed(offset: 9);
       await t.pumpAndSettle();
 
       double checkRows(Set<String> expected, {String? checked, bool compact = false}) {

@@ -13,11 +13,17 @@ typedef ToolbarStatus = ({
   FormatStatus inline,
   BlockStatus block,
   bool fenced,
-  bool sectionEnabled
+  int blocks,
+  bool link,
+  bool image,
+  bool table
 });
 const _disabled = (
   fenced: false,
-  sectionEnabled: false,
+  blocks: 0,
+  link: false,
+  image: false,
+  table: false,
   inline: (active: 0, enabled: 0, reason: '预览模式为只读'),
   block: (
     heading: null,
@@ -28,6 +34,13 @@ const _disabled = (
     reason: '预览模式为只读'
   ),
 );
+
+extension ToolbarCommands on ToolbarStatus {
+  bool allows(FormatCommand command) => switch (command) {
+        InlineFormat f => inline.enabled & f.bit != 0,
+        BlockFormat f => blocks & f.bit != 0,
+      };
+}
 
 class FormattingSession extends ValueNotifier<ToolbarStatus> {
   FormattingSession(this.editor) : super(_disabled) {
@@ -82,15 +95,29 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
   void _refresh() {
     _refreshTimer?.cancel();
     _refreshTimer = null;
-    final current = editor.value.composing.isCollapsed ? target.value : _committed;
-    value = _visibleEditor
-        ? (
-            fenced: _format.inClosedFence(current),
-            sectionEnabled: current.selection.isValid,
-            inline: _format.status(current),
-            block: _format.blockStatus(current)
-          )
-        : _disabled;
+    final current =
+        editor.value.composing.isCollapsed ? target.value : _committed;
+    if (!_visibleEditor) {
+      value = _disabled;
+      return;
+    }
+    final blocks = _format.blockOptions(current);
+    final links = _format.linkOptions(current);
+    value = (
+      fenced: blocks.fenced,
+      blocks: blocks.enabled,
+      link: links.link,
+      image: links.image,
+      table: _format.canTable(current),
+      inline: _format.status(current),
+      block: blocks.state,
+    );
+  }
+
+  // A shortcut or native IME completion may precede the coalesced refresh.
+  ToolbarStatus get liveStatus {
+    if (_refreshTimer != null) _refresh();
+    return value;
   }
 
   TableTarget tableTarget(FormatTarget captured) {
@@ -108,7 +135,9 @@ class FormattingSession extends ValueNotifier<ToolbarStatus> {
   }
 
   TextEditingValue? execute(FormatCommand f, FormatTarget captured) {
-    if (!_visibleEditor || captured != target) return null;
+    if (!_visibleEditor || captured != target || !liveStatus.allows(f)) {
+      return null;
+    }
     return _format.apply(captured.value, f);
   }
 
@@ -200,20 +229,27 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                         if (g != _Group.text)
                           const SizedBox(width: EditorUi.groupGap),
                         if (collapsed.contains(g))
-                          _trigger(context, g)
+                          _trigger(context, g, status)
                         else
                           _controls(context, g, status),
                       ],
                     ]));
           })));
 
-  Widget _trigger(BuildContext context, _Group group) {
+  Widget _trigger(BuildContext context, _Group group, ToolbarStatus status) {
     final scheme = Theme.of(context).colorScheme;
     return EditorMenu(
         key: ValueKey(group),
         beforeOpen: _openMenu,
         tip: group.tip,
-        enabled: widget.session.editable,
+        enabled: switch (group) {
+          _Group.text => status.inline.enabled != 0,
+          _Group.paragraph =>
+            BlockFormat.values.any((f) => !f.section && status.allows(f)),
+          _Group.block => status.allows(BlockFormat.codeBlock) ||
+              status.allows(BlockFormat.rule),
+          _Group.insert => status.link || status.image || status.table,
+        },
         width: EditorUi.groupTrigger,
         style: EditorUi.button(context).copyWith(
             side: WidgetStateProperty.resolveWith((states) => BorderSide(
@@ -248,7 +284,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
 
     final state = toolbar.inline, block = toolbar.block;
     final scheme = Theme.of(context).colorScheme;
-    bool enabled(InlineFormat f) => state.enabled & f.bit != 0;
+    final canRun = toolbar.allows;
     bool active(InlineFormat f) => state.active & f.bit != 0;
     String tip(InlineFormat f) => [
           switch (f) {
@@ -256,7 +292,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
             InlineFormat.italic => EditorShortcut.italic.tip(f.label),
             _ => f.label,
           },
-          if (!enabled(f)) state.reason ?? protectedFormat,
+          if (!canRun(f)) state.reason ?? protectedFormat,
         ].join('  ');
     const labels = [
       '正文',
@@ -289,12 +325,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                     : f == BlockFormat.unchecked
                         ? block.checked == false
                         : block.list == f;
-    bool canBlock(BlockFormat f) => f.section
-        ? toolbar.sectionEnabled
-        : block.reason == null && (f != BlockFormat.toggle || block.hasTask);
     final outline = EditorUi.outline(context);
-    bool canRun(FormatCommand f) =>
-        f is InlineFormat ? enabled(f) : canBlock(f as BlockFormat);
 
     EditorMenuItemsBuilder itemsFor(List<FormatCommand> commands) => (context) {
           final target = captured ?? _takeTarget();
@@ -313,7 +344,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
 
     String menuTip(String tip, bool available) => available
         ? tip
-        : '$tip · ${block.reason ?? state.reason ?? protectedFormat}';
+        : '$tip · ${block.reason ?? '当前选区不适用'}';
 
     Widget menu(
         String tooltip, Widget face, double width, List<FormatCommand> commands,
@@ -350,11 +381,11 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 dimension: EditorUi.target,
                 child: EditorAction(
                     buttonKey: ValueKey(f),
-                    tip: canBlock(f)
+                    tip: canRun(f)
                         ? labels[f.index]
                         : '${labels[f.index]} · ${block.reason ?? protectedFormat}',
-                    selected: blockActive(f),
-                    onPressed: canBlock(f)
+                    selected: canRun(f) && blockActive(f),
+                    onPressed: canRun(f)
                         ? () => execute(f, captured ?? _takeTarget())
                         : null,
                     child: EditorIcon(symbol)))));
@@ -364,10 +395,10 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
           beforeOpen: _openMenu,
           actionKey: ValueKey(f),
           symbol: symbol,
-          tip: menuTip(labels[f.index], canBlock(f)),
-          selected: blockActive(f),
+          tip: menuTip(labels[f.index], canRun(f)),
+          selected: canRun(f) && blockActive(f),
           onPressed:
-              canBlock(f) ? () => execute(f, captured ?? _takeTarget()) : null,
+              canRun(f) ? () => execute(f, captured ?? _takeTarget()) : null,
           menuTip: menuTip(tooltip, actions.any(canRun)),
           menuEnabled: actions.any(canRun),
           items: itemsFor(actions),
@@ -381,7 +412,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                     buttonKey: ValueKey(f),
                     tip: tip(f),
                     selected: active(f),
-                    onPressed: enabled(f)
+                    onPressed: canRun(f)
                         ? () => execute(f, captured ?? _takeTarget())
                         : null,
                     child: EditorIcon(switch (f) {
@@ -412,7 +443,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                 tip: tooltip, onPressed: action, child: EditorIcon(icon)));
 
     VoidCallback? linkAction({bool image = false}) {
-      if (!toolbar.sectionEnabled) return null;
+      if (!(image ? toolbar.image : toolbar.link)) return null;
       return () {
         final target = captured ?? _takeTarget();
         closePanel?.call();
@@ -440,16 +471,14 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
         ],
       _Group.insert => [
           [
-            insertButton(
-                EditorSymbol.link,
-                EditorShortcut.link.tip('插入超链接'),
+            insertButton(EditorSymbol.link, EditorShortcut.link.tip('插入超链接'),
                 linkAction()),
             insertButton(EditorSymbol.image, '插入图片', linkAction(image: true)),
             EditorMenu(
               width: EditorUi.target,
               beforeOpen: _openMenu,
               tip: '插入表格',
-              enabled: toolbar.sectionEnabled,
+              enabled: toolbar.table,
               face: const EditorIcon(EditorSymbol.table),
               items: (_) {
                 final target = captured ?? _takeTarget();
@@ -459,6 +488,7 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                     closePanel?.call();
                     widget.onTable(target, parsed, next);
                   }
+
                   if (parsed.table != null) {
                     submit(null);
                     return [];
@@ -466,8 +496,8 @@ class _FormattingToolbarState extends State<FormattingToolbar> {
                   return [TablePicker(submit)];
                 } on FormatUnavailable catch (e) {
                   closePanel?.call();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.reason)));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(e.reason)));
                   return [];
                 }
               },

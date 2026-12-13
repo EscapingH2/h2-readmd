@@ -23,12 +23,28 @@ extension SectionFormatting on MarkdownFormatting {
     return i;
   }
 
-  (int, int) _range(TextEditingValue v) {
+  (int, int) _range(TextEditingValue v, {bool table = false}) {
     _validate(v);
     final s = v.selection;
     final first = _atOffset(s.start);
     _prefixLine = first;
-    return (first, _atOffset(s.isCollapsed ? s.end : s.end - 1));
+    final last = _atOffset(s.isCollapsed ? s.end : s.end - 1);
+    // Protect a code payload, but allow operations on a whole paragraph
+    // containing code. Table editing targets the surrounding table itself.
+    if (!table && first == last) {
+      final r = _row(first);
+      if (!r.blocked && r.content.contains('`') && s.start >= r.body) {
+        final at = s.start - r.body;
+        final tags = _parse(r.content).near(at);
+        if (tags.any((t) =>
+            t.format == InlineFormat.code &&
+            at >= t.start + t.marker.length &&
+            s.end - r.body <= t.end - t.marker.length)) {
+          throw _protected;
+        }
+      }
+    }
+    return (first, last);
   }
 
   int _close(int open) {
@@ -64,8 +80,7 @@ extension SectionFormatting on MarkdownFormatting {
   bool inClosedFence(TextEditingValue v) {
     try {
       final (first, last) = _range(v);
-      final open = _row(first).fenceLine;
-      return open != null && _inside(v, first, last, open, _close(open));
+      return _sectionPlan(v, BlockFormat.codeBlock, first, last) != null;
     } on FormatUnavailable {
       return false;
     }
@@ -100,53 +115,26 @@ extension SectionFormatting on MarkdownFormatting {
     }
   }
 
-  TextEditingValue _applySection(TextEditingValue v, BlockFormat cmd) {
-    final (first, last) = _range(v);
-    final s = v.selection;
+  // Validate the original rows only. A non-null range means unwrap, not insert.
+  (int, int)? _sectionPlan(
+      TextEditingValue v, BlockFormat cmd, int first, int last) {
     final a = _row(first), b = _row(last);
-    final end = b.start + b.prefix.raw.length;
-    final nl = _eol(b);
-    TextEditingValue insert(int at, String text, int caret) => v.copyWith(
-        text: v.text.replaceRange(at, at, text),
-        selection: TextSelection.collapsed(offset: caret));
     if (cmd == BlockFormat.rule) {
+      if (a.fenceLine case final open?) {
+        if (first != open && first != _close(open)) throw _uncertainFence;
+      }
       if (b.fenceLine case final open?) {
         if (_close(open) != last) throw _uncertainFence;
       } else {
         _checkPlain(last);
       }
-      final separated =
-          b.prefix.blank && (last == 0 || _row(last - 1).prefix.blank);
-      final before = separated
-          ? ''
-          : b.prefix.blank
-              ? nl
-              : nl + nl;
-      final needsBlank = b.end < v.text.length && !_row(last + 1).prefix.blank;
-      return insert(
-          end, '$before---${needsBlank ? nl : ''}', end + before.length + 3);
+      return null;
     }
     final opener = a.fenceLine;
     if (opener != null) {
       final close = _close(opener);
       if (_inside(v, first, last, opener, close)) {
-        final opening = _row(opener), closing = _row(close);
-        final bodyStart = opening.end + 1;
-        final bodyEnd = close == opener + 1
-            ? bodyStart
-            : _row(close - 1).start + _row(close - 1).prefix.raw.length;
-        final body = v.text.substring(bodyStart, bodyEnd);
-        final cutEnd = close == opener + 1 && closing.end < v.text.length
-            ? closing.end + 1
-            : closing.start + closing.prefix.raw.length;
-        int map(int p) => p >= cutEnd
-            ? p - (cutEnd - opening.start) + body.length
-            : opening.start + (p - bodyStart).clamp(0, body.length);
-        return v.copyWith(
-            text: v.text.replaceRange(opening.start, cutEnd, body),
-            selection: s.copyWith(
-                baseOffset: map(s.baseOffset),
-                extentOffset: map(s.extentOffset)));
+        return (opener, close);
       }
     }
     for (var i = first; i <= last; i++) {
@@ -158,6 +146,50 @@ extension SectionFormatting on MarkdownFormatting {
       } else {
         _checkPlain(i);
       }
+    }
+    return null;
+  }
+
+  TextEditingValue _applySection(TextEditingValue v, BlockFormat cmd) {
+    final (first, last) = _range(v);
+    final unwrap = _sectionPlan(v, cmd, first, last);
+    final s = v.selection;
+    final a = _row(first), b = _row(last);
+    final end = b.start + b.prefix.raw.length;
+    final nl = _eol(b);
+    TextEditingValue insert(int at, String text, int caret) => v.copyWith(
+        text: v.text.replaceRange(at, at, text),
+        selection: TextSelection.collapsed(offset: caret));
+    if (cmd == BlockFormat.rule) {
+      final separated =
+          b.prefix.blank && (last == 0 || _row(last - 1).prefix.blank);
+      final before = separated
+          ? ''
+          : b.prefix.blank
+              ? nl
+              : nl + nl;
+      final needsBlank = b.end < v.text.length && !_row(last + 1).prefix.blank;
+      return insert(
+          end, '$before---${needsBlank ? nl : ''}', end + before.length + 3);
+    }
+    if (unwrap case (final opener, final close)) {
+      final opening = _row(opener), closing = _row(close);
+      final bodyStart = opening.end + 1;
+      final bodyEnd = close == opener + 1
+          ? bodyStart
+          : _row(close - 1).start + _row(close - 1).prefix.raw.length;
+      final body = v.text.substring(bodyStart, bodyEnd);
+      final cutEnd = close == opener + 1 && closing.end < v.text.length
+          ? closing.end + 1
+          : closing.start + closing.prefix.raw.length;
+      int map(int p) => p >= cutEnd
+          ? p - (cutEnd - opening.start) + body.length
+          : opening.start + (p - bodyStart).clamp(0, body.length);
+      return v.copyWith(
+          text: v.text.replaceRange(opening.start, cutEnd, body),
+          selection: s.copyWith(
+              baseOffset: map(s.baseOffset),
+              extentOffset: map(s.extentOffset)));
     }
     if (s.isCollapsed) {
       final prefix = b.prefix.raw.isEmpty ? '' : nl;

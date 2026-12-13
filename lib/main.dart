@@ -270,8 +270,11 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }
   }
 
-  void _insertLink(FormatTarget target, {bool image = false}) =>
-      _withFinalInput(target, (current) => _showLinkDialog(current, image));
+  void _insertLink(FormatTarget target, {bool image = false}) {
+    final status = _formatting.liveStatus;
+    if (!(image ? status.image : status.link)) return;
+    _withFinalInput(target, (current) => _showLinkDialog(current, image));
+  }
 
   Future<void> _showLinkDialog(FormatTarget captured, bool image) async {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview ||
@@ -280,6 +283,8 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
       return;
     }
     try {
+      final status = _formatting.liveStatus;
+      if (!(image ? status.image : status.link)) return;
       final target = _formatting.linkTarget(captured, image: image);
       final document = _path;
       final link = await showDialog<String>(
@@ -305,8 +310,12 @@ class _EditorPageState extends State<EditorPage> with WindowListener {
     }
   }
 
-  void _format(FormatCommand command, FormatTarget target) =>
-      _withFinalInput(target, (current) => _applyFormat(command, current));
+  void _format(FormatCommand command, FormatTarget target) {
+    // A disabled shortcut must not dismiss the IME. The final selection is
+    // independently rechecked by the session after native completion.
+    if (!_formatting.liveStatus.allows(command)) return;
+    _withFinalInput(target, (current) => _applyFormat(command, current));
+  }
 
   void _applyFormat(FormatCommand command, FormatTarget target) {
     if (_handlingExit || _exitCommitted || _view == ViewMode.preview) return;

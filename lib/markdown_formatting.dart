@@ -129,7 +129,8 @@ class _InlineLine {
   final String text;
   final atoms = <_Atom>[];
   int pos = 0;
-  static final _link = RegExp(r'!?\[(?:\\.|[^\[\]\\])*\]\((?:[^()\n]|\([^()\n]*\))*\)');
+  static final _link =
+      RegExp(r'!?\[(?:\\.|[^\[\]\\])*\]\((?:[^()\n]|\([^()\n]*\))*\)');
   void consume(String value) {
     if (!text.startsWith(value, pos)) throw _ambiguous;
     pos += value.length;
@@ -145,6 +146,18 @@ class _InlineLine {
     }
     final i = indexAt(offset);
     if (i < atoms.length && atoms[i].start < offset) throw _ambiguous;
+    // Do not split a literal delimiter run. A generated empty pair has
+    // its own identity and is handled before inspecting ordinary source.
+    if (i > 0 &&
+        i < atoms.length &&
+        atoms[i - 1].end == offset &&
+        atoms[i].start == offset &&
+        atoms[i].raw.length == 1 &&
+        atoms[i].raw == atoms[i - 1].raw &&
+        MarkdownFormatting._markers.hasMatch(atoms[i].raw) &&
+        !atoms[i].has(InlineFormat.code)) {
+      throw _ambiguous;
+    }
   }
 
   int indexAt(int offset) {
@@ -199,6 +212,7 @@ typedef _Row = ({
   int body,
   String content,
   bool blocked,
+  bool ruler,
   bool plain,
   int? fenceLine,
   _PrefixLine prefix
@@ -242,12 +256,16 @@ class MarkdownFormatting {
   int scannedLines = 0;
   int parsedLines = 0;
   (int, _Row)? _recent;
+  (int, int, bool, BlockOptions)? _recentBlocks;
+  (int, int, TableTarget?)? _recentTable;
 
   // Verify the unchanged prefix before retaining fence checkpoints. A
   // TextEditingValue notification does not identify the changed range.
   void _sync(String text) {
     if (identical(text, _source)) return;
     _recent = null;
+    _recentBlocks = null;
+    _recentTable = null;
     _fenceEnds.clear();
     final end = _lines[_prefixLine].offset;
     if (_cachedPrefixEnd != end) {
@@ -382,6 +400,7 @@ class MarkdownFormatting {
       body: start + prefix,
       content: body,
       blocked: blocked || continuation || mayContinue,
+      ruler: structure.table && _PrefixLine._separator.hasMatch(content),
       plain: !_inlineSyntax.hasMatch(body),
       fenceLine: opener,
       prefix: structure
@@ -405,7 +424,8 @@ class MarkdownFormatting {
     return _parsed[line] = parsed;
   }
 
-  void _validate(TextEditingValue v) {
+  void _validate(TextEditingValue v, {bool allowTemplate = false}) {
+    if (!allowTemplate && _template?.$1 == v) throw _protected;
     if (v.composing.isValid && !v.composing.isCollapsed) {
       throw const FormatUnavailable('请先完成输入法组词。');
     }
@@ -436,13 +456,14 @@ class MarkdownFormatting {
         if (parts.isEmpty && _prefixLine != i) {
           _prefixLine = i;
         }
-        if (row.blocked) throw _protected;
+        if (row.blocked || row.ruler) throw _protected;
         final lo = (s.start - row.body).clamp(0, row.content.length);
         final hi = (s.end - row.body).clamp(0, row.content.length);
         if (s.isCollapsed &&
             (s.start < row.body || s.start > row.body + row.content.length)) {
           throw _protected;
         }
+        _checkCell(row, lo, hi);
         if (s.isCollapsed ||
             hi > lo && row.content.substring(lo, hi).trim().isNotEmpty) {
           final line = statusOnly && row.plain
@@ -460,6 +481,24 @@ class MarkdownFormatting {
     }
     if (parts.isEmpty) throw _ambiguous;
     return parts;
+  }
+
+  // Keep inline edits within a cell. The table command itself operates
+  // on a validated table range, including when several cells are selected.
+  void _checkCell(_Row row, int lo, int hi) {
+    if (lo == hi || row.plain || !row.content.contains('|')) return;
+    if (!row.prefix.table &&
+        (row.end == _source.length ||
+            BlockFormatting._tableRuler.matchAsPrefix(_source, row.end + 1) ==
+                null)) {
+      return;
+    }
+    final line = _parse(row.content);
+    for (var i = line.indexAt(lo); i < line.atoms.length; i++) {
+      final a = line.atoms[i];
+      if (a.start >= hi) break;
+      if (a.raw == '|' && !a.has(InlineFormat.code)) throw _protected;
+    }
   }
 
   void invalidateTemplate(TextEditingValue v) {
@@ -486,8 +525,14 @@ class MarkdownFormatting {
             enabled &= InlineFormat.code.bit;
           }
         } else {
+          int? surrounding;
           for (final a in selected.where((a) => !a.space)) {
-            active &= a.tags.fold(0, (v, t) => v | t.format.bit);
+            final styles = a.tags.fold(0, (v, t) => v | t.format.bit);
+            active &= styles;
+            // A single literal span cannot preserve transitions in emphasis.
+            final emphasis = styles & ~InlineFormat.code.bit;
+            surrounding ??= emphasis;
+            if (emphasis != surrounding) enabled &= ~InlineFormat.code.bit;
             if (a.has(InlineFormat.code)) enabled &= InlineFormat.code.bit;
           }
         }
@@ -775,46 +820,106 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
 typedef LinkTarget = ({TextRange range, String label, String? address});
 
 extension LinkFormatting on MarkdownFormatting {
-  LinkTarget linkTarget(TextEditingValue value, {bool image = false}) {
-    _validate(value);
-    final s = value.selection;
-    if (s.textInside(value.text).contains(RegExp(r'[\r\n]'))) {
-      throw FormatUnavailable(image ? '请在同一行内插入图片。' : '请在同一行内插入超链接。');
+  ({bool link, bool image}) linkOptions(TextEditingValue value) {
+    try {
+      final existing = _linkContext(value);
+      return (link: existing?.$1 != true, image: existing?.$1 != false);
+    } on FormatUnavailable {
+      return (link: false, image: false);
     }
-    final row = _row(_lineAt(s.start));
-    if (row.blocked || s.start < row.body || s.end > row.body + row.content.length) {
+  }
+
+  LinkTarget linkTarget(TextEditingValue value, {bool image = false}) {
+    final existing = _linkContext(value, insertingImage: image);
+    if (existing != null) {
+      if (existing.$1 != image) throw _protected;
+      return existing.$2;
+    }
+    final s = value.selection;
+    return (
+      range: TextRange(start: s.start, end: s.end),
+      label: s.textInside(value.text),
+      address: null
+    );
+  }
+
+  // Both insertion buttons share the same boundary checks. Only probe a
+  // rewritten line on execution, or to validate an editor-created empty pair.
+  (bool, LinkTarget)? _linkContext(TextEditingValue value,
+      {bool? insertingImage}) {
+    _validate(value, allowTemplate: true);
+    final s = value.selection;
+    final row = _row(_atOffset(s.start));
+    if (s.end > row.body + row.content.length || s.start < row.body) {
       throw _protected;
     }
-    final line = _parse(row.content);
     final lo = s.start - row.body, hi = s.end - row.body;
-    for (final atom in line.atoms.where((a) => a.opaque)) {
-      if (hi <= atom.start || lo >= atom.end) continue;
-      if (!s.isCollapsed && (lo != atom.start || hi != atom.end)) throw _ambiguous;
-      if (atom.raw.startsWith('!') != image) throw _protected;
-      // MdImage flattens emphasis in its alt text. Parse the label as a link
-      // so edits reject nested markup instead of silently stripping it.
-      final nodes = parseInline(image ? atom.raw.substring(1) : atom.raw, true);
-      if (nodes.length != 1 || nodes.first is! MdLink) throw _protected;
-      final link = nodes.first as MdLink;
-      if (link.title != null || link.children.any((n) => n is! MdText)) throw _ambiguous;
-      return (range: TextRange(start: row.body + atom.start, end: row.body + atom.end),
-          label: link.children.cast<MdText>().map((n) => n.text).join(), address: link.url);
+    final template = _template;
+    if (template != null && template.$1 == value) {
+      if (template.$2 == InlineFormat.code) throw _protected;
+      _checkLinkProbe(
+          row.content, lo, hi, insertingImage ?? false, template.$2);
+      return null;
+    }
+    if (row.blocked || row.ruler) throw _protected;
+    _checkCell(row, lo, hi);
+    if (row.plain && insertingImage == null) return null;
+    final line = _parse(row.content);
+    final index = line.indexAt(lo);
+    if (index < line.atoms.length) {
+      final atom = line.atoms[index];
+      if (atom.opaque && hi > atom.start) {
+        if (!s.isCollapsed && (lo != atom.start || hi != atom.end)) {
+          throw _ambiguous;
+        }
+        final image = atom.raw.startsWith('!');
+        // MdImage flattens emphasis in its alt text. Parse the label as a link
+        // so edits reject nested markup instead of silently stripping it.
+        final nodes =
+            parseInline(image ? atom.raw.substring(1) : atom.raw, true);
+        if (nodes.length != 1 || nodes.first is! MdLink) throw _protected;
+        final link = nodes.first as MdLink;
+        if (link.title != null || link.children.any((n) => n is! MdText)) {
+          throw _ambiguous;
+        }
+        return (
+          image,
+          (
+            range: TextRange(
+                start: row.body + atom.start, end: row.body + atom.end),
+            label: link.children.cast<MdText>().map((n) => n.text).join(),
+            address: link.url
+          )
+        );
+      }
     }
     final selected = line.selected(lo, hi);
     final tags = line.at(lo);
     if (tags.any((t) => t.format == InlineFormat.code) ||
-        selected.any((a) => a.tags.length != tags.length || !a.tags.every(tags.contains)) ||
+        selected.any((a) =>
+            a.tags.length != tags.length || !a.tags.every(tags.contains)) ||
         line.at(hi).length != tags.length ||
         (lo > 0 && (line.text[lo - 1] == '!' || line.text[lo - 1] == '\\'))) {
       throw _ambiguous;
     }
+    if (insertingImage != null) {
+      _checkLinkProbe(line.text, lo, hi, insertingImage, null);
+    }
+    return null;
+  }
+
+  void _checkLinkProbe(
+      String text, int lo, int hi, bool image, InlineFormat? expected) {
     // Check both boundaries in context. A backslash, unmatched bracket or
     // emphasis delimiter must not swallow the new link or turn it into an image.
     final probe = image ? '![image](target)' : '[link](target)';
-    final candidate = _parse(line.text.replaceRange(lo, hi, probe));
-    if (!candidate.atoms.any((a) => a.start == lo && a.opaque && a.raw == probe)) {
+    final candidate = _parse(text.replaceRange(lo, hi, probe));
+    if (!candidate.atoms.any((a) =>
+        a.start == lo &&
+        a.opaque &&
+        a.raw == probe &&
+        (expected == null || a.has(expected)))) {
       throw _ambiguous;
     }
-    return (range: TextRange(start: s.start, end: s.end), label: s.textInside(value.text), address: null);
   }
 }

@@ -20,6 +20,8 @@ enum BlockFormat implements FormatCommand {
   codeBlock,
   rule;
 
+  int get bit => 1 << index;
+
   bool get section => this == codeBlock || this == rule;
 
   bool get changesQuote =>
@@ -36,6 +38,9 @@ typedef BlockStatus = ({
   bool? checked,
   String? reason
 });
+typedef BlockOptions = ({BlockStatus state, int enabled, bool fenced});
+typedef _SelectionRows = ({List<_PrefixLine> rows, int last});
+
 const _unsafeBlock = FormatUnavailable('选区涉及代码、表格或不确定的块结构，请调整选区。');
 const _continuation = FormatUnavailable('请同时选择续行所属的列表项。');
 
@@ -177,38 +182,26 @@ class _PrefixLine {
 typedef _PrefixEdit = ({int start, int end, String text});
 
 extension BlockFormatting on MarkdownFormatting {
-  ({List<_PrefixLine> rows, int last}) _selectionRows(TextEditingValue v) {
-    _validate(v);
-    final s = v.selection;
+  _SelectionRows _selectionRows(int first, int last) {
     final rows = <_PrefixLine>[];
-    var i = _lineAt(s.start);
-    while (true) {
+    for (var i = first; i <= last; i++) {
       final row = _row(i);
-      if (row.end >= s.start) {
-        if (rows.isEmpty) _prefixLine = i;
-        rows.add(row.prefix);
-        if (row.prefix.unsafe) throw _unsafeBlock;
-        // Setext underlines belong to the preceding paragraph even when only
-        // that paragraph is selected.
-        if (!row.prefix.blank && row.end < v.text.length) {
-          if (row.prefix.level == 0 &&
-              _setext.matchAsPrefix(v.text, row.end + 1) != null) {
-            throw _unsafeBlock;
-          }
-          if (row.prefix.raw.contains('|') &&
-              _tableRuler.matchAsPrefix(v.text, row.end + 1) != null) {
-            throw _unsafeBlock;
-          }
+      rows.add(row.prefix);
+      if (row.prefix.unsafe) throw _unsafeBlock;
+      // Setext underlines belong to the preceding paragraph even when only
+      // that paragraph is selected.
+      if (!row.prefix.blank && row.end < _source.length) {
+        if (row.prefix.level == 0 &&
+            _setext.matchAsPrefix(_source, row.end + 1) != null) {
+          throw _unsafeBlock;
+        }
+        if (row.prefix.raw.contains('|') &&
+            _tableRuler.matchAsPrefix(_source, row.end + 1) != null) {
+          throw _unsafeBlock;
         }
       }
-      if (row.end == v.text.length ||
-          s.end <= row.end ||
-          !s.isCollapsed && s.end == row.end + 1) {
-        break;
-      }
-      i++;
     }
-    return (rows: rows, last: i);
+    return (rows: rows, last: last);
   }
 
   static final _setext =
@@ -241,26 +234,89 @@ extension BlockFormatting on MarkdownFormatting {
     );
   }
 
-  BlockStatus blockStatus(TextEditingValue v) {
+  BlockStatus blockStatus(TextEditingValue v) => blockOptions(v).state;
+
+  // Prefix and fence ownership depend on the selected lines, not the
+  // character offset. Reuse the decision while the caret stays on a line.
+  BlockOptions blockOptions(TextEditingValue v) {
+    var enabled = 0;
+    var fenced = false;
     try {
-      return _summarize(_selectionRows(v).rows);
+      final (first, last) = _range(v);
+      final key = (first, last, v.selection.isCollapsed);
+      if (_recentBlocks case (final a, final b, final caret, final result)
+          when (a, b, caret) == key) {
+        return result;
+      }
+
+      for (final cmd in [BlockFormat.codeBlock, BlockFormat.rule]) {
+        try {
+          final unwrap = _sectionPlan(v, cmd, first, last);
+          if (unwrap != null) fenced = true;
+          enabled |= cmd.bit;
+        } on FormatUnavailable {
+          // A protected container can still allow other commands.
+        }
+      }
+      final selection = _selectionRows(first, last);
+      final rows = selection.rows;
+      final state = _summarize(rows);
+      final listContext = rows.any((r) => r.kind != null || r.parent != null);
+      final hasQuote = rows.any((r) => r.depth != 0);
+      final lazy = rows.any((r) => r.lazy);
+      for (final cmd in BlockFormat.values) {
+        if (cmd.section) continue;
+        if (cmd.heading) {
+          if (lazy && cmd != BlockFormat.paragraph) continue;
+        } else {
+          if (cmd == BlockFormat.toggle && !state.hasTask) continue;
+          if (cmd.changesQuote && cmd != BlockFormat.quote && !hasQuote) {
+            continue;
+          }
+          // Only list owners can require changes beyond the selection,
+          // renumbering, or validation of continuation indentation.
+          if (listContext) {
+            // Setting either task state has identical ownership rules, as
+            // does removing one or all quote levels. Reuse those decisions.
+            if (cmd == BlockFormat.checked || cmd == BlockFormat.clearQuote) {
+              final same = cmd == BlockFormat.checked
+                  ? BlockFormat.unchecked
+                  : BlockFormat.decreaseQuote;
+              if (enabled & same.bit != 0) enabled |= cmd.bit;
+              continue;
+            }
+            try {
+              _planPrefixes(selection, state, cmd, null);
+            } on FormatUnavailable {
+              continue;
+            }
+          }
+        }
+        enabled |= cmd.bit;
+      }
+      final result = (state: state, enabled: enabled, fenced: fenced);
+      _recentBlocks = (first, last, v.selection.isCollapsed, result);
+      return result;
     } on FormatUnavailable catch (e) {
       return (
-        heading: null,
-        list: null,
-        quote: false,
-        hasTask: false,
-        checked: null,
-        reason: e.reason
+        enabled: enabled,
+        fenced: fenced,
+        state: (
+          heading: null,
+          list: null,
+          quote: false,
+          hasTask: false,
+          checked: null,
+          reason: e.reason
+        )
       );
     }
   }
 
-  TextEditingValue _applyBlock(TextEditingValue v, BlockFormat cmd) {
-    final selection = _selectionRows(v);
+  // Passing no output collects no edits and never reconstructs the document.
+  void _planPrefixes(_SelectionRows selection, BlockStatus state,
+      BlockFormat cmd, List<_PrefixEdit>? edits) {
     final rows = selection.rows;
-    final state = _summarize(rows);
-    final edits = <_PrefixEdit>[];
     final deltas = <int, int>{};
     final removed = <int>{};
     final targeted = <int>{};
@@ -269,7 +325,7 @@ extension BlockFormatting on MarkdownFormatting {
     int? lastDepth;
 
     void edit(_PrefixLine r, int a, int b, String text) {
-      if (r.raw.substring(a, b) != text) {
+      if (edits != null && r.raw.substring(a, b) != text) {
         edits.add((start: r.start + a, end: r.start + b, text: text));
       }
     }
@@ -291,7 +347,9 @@ extension BlockFormatting on MarkdownFormatting {
       if (owned && r.unsafe) throw _unsafeBlock;
       if (change != 0 && !r.lazy) {
         if (r.indent + change < 0) throw _unsafeBlock;
-        edit(r, r.containerEnd, r.markerStart, ' ' * (r.indent + change));
+        if (edits != null) {
+          edit(r, r.containerEnd, r.markerStart, ' ' * (r.indent + change));
+        }
       }
       return owned;
     }
@@ -402,6 +460,13 @@ extension BlockFormatting on MarkdownFormatting {
         if (!adjustIndent(row.prefix)) break;
       }
     }
+  }
+
+  TextEditingValue _applyBlock(TextEditingValue v, BlockFormat cmd) {
+    final (first, last) = _range(v);
+    final selection = _selectionRows(first, last);
+    final edits = <_PrefixEdit>[];
+    _planPrefixes(selection, _summarize(selection.rows), cmd, edits);
     if (edits.isEmpty) return v;
     final out = StringBuffer();
     var cursor = 0;

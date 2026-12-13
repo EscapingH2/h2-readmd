@@ -87,7 +87,10 @@ class MarkdownTable {
         for (final row in _rows.skip(1)) row.source,
       ].join(newline);
 
-  factory MarkdownTable.parse(List<String> lines) {
+  factory MarkdownTable.parse(List<String> lines) =>
+      MarkdownTable._read(lines).._checkRenderer();
+
+  factory MarkdownTable._read(List<String> lines) {
     if (lines.length < 2) throw _unsafeTable;
     final rows = lines.map(_TableLine.read).toList();
     final ruler = rows.removeAt(1);
@@ -96,20 +99,23 @@ class MarkdownTable {
         rows.any((r) => r.cells.length != count)) {
       throw _unsafeTable;
     }
+    return MarkdownTable._(rows, ruler);
+  }
+
+  // Only run the preview parser when actually opening the structure editor.
+  void _checkRenderer() {
     // Check against the renderer as well. In particular, math may hide pipes
     // and nested links must never be cut into two source cells.
     final blocks =
-        Plusparse.parse(lines.join('\n'), useDollarSignsForLatex: true)
-            .children;
+        Plusparse.parse(source(), useDollarSignsForLatex: true).children;
     if (blocks.length != 1 || blocks.single is! MdTable) throw _unsafeTable;
     final parsed = blocks.single as MdTable;
-    if (parsed.aligns.length != count ||
-        parsed.header.cells.length != count ||
-        parsed.rows.length != rows.length - 1 ||
-        parsed.rows.any((r) => r.cells.length != count)) {
+    if (parsed.aligns.length != columns ||
+        parsed.header.cells.length != columns ||
+        parsed.rows.length != rows - 1 ||
+        parsed.rows.any((r) => r.cells.length != columns)) {
       throw _unsafeTable;
     }
-    return MarkdownTable._(rows, ruler);
   }
 
   ColumnAlignment alignment(int index) {
@@ -208,49 +214,74 @@ class TableTarget {
 }
 
 extension TableFormatting on MarkdownFormatting {
-  TableTarget tableTarget(TextEditingValue value) {
-    final (first, last) = _range(value);
+  bool canTable(TextEditingValue value) {
+    try {
+      _tableContext(value);
+      return true;
+    } on FormatUnavailable {
+      return false;
+    }
+  }
+
+  TableTarget? _existingTable(int first) {
+    if (_recentTable case (final top, final bottom, final target)
+        when top <= first && first <= bottom) {
+      if (target == null) throw _unsafeTable;
+      return target;
+    }
+    var top = first, bottom = first;
+    while (top > 0 && _row(top - 1).prefix.raw.contains('|')) {
+      top--;
+    }
+    while (_row(bottom).end < _source.length &&
+        _row(bottom + 1).prefix.raw.contains('|')) {
+      bottom++;
+    }
+    final nl = _eol(_row(top));
+    final lines = [for (var i = top; i <= bottom; i++) _row(i).prefix.raw];
+    if (lines.any(_PrefixLine._separator.hasMatch)) {
+      // Cache even a failed validation until the source changes.
+      _recentTable = (top, bottom, null);
+      if (lines.length < 2 || !_PrefixLine._separator.hasMatch(lines[1])) {
+        throw _unsafeTable;
+      }
+      for (var i = top; i <= bottom; i++) {
+        final item = _row(i);
+        final p = item.prefix;
+        if (item.fenceLine != null ||
+            p.depth > 0 ||
+            p.parent != null ||
+            p.kind != null ||
+            p.indent > 3 ||
+            p.raw.startsWith('\t') ||
+            i < bottom && _eol(item) != nl) {
+          throw _unsafeTable;
+        }
+      }
+      final target = TableTarget._(
+          TextRange(
+              start: _row(top).start,
+              end: _row(bottom).start + lines.last.length),
+          nl,
+          MarkdownTable._read(lines),
+          '',
+          '');
+      _recentTable = (top, bottom, target);
+      return target;
+    }
+    return null;
+  }
+
+  (TableTarget?, int) _tableContext(TextEditingValue value) {
+    final (first, last) = _range(value, table: true);
     final row = _row(first);
-    final nl = _eol(row);
     final selection = value.selection;
     if (row.fenceLine != null) throw _protected;
     if (row.prefix.raw.contains('|')) {
-      var top = first, bottom = first;
-      while (top > 0 && _row(top - 1).prefix.raw.contains('|')) {
-        top--;
-      }
-      while (_row(bottom).end < _source.length &&
-          _row(bottom + 1).prefix.raw.contains('|')) {
-        bottom++;
-      }
-      final lines = [for (var i = top; i <= bottom; i++) _row(i).prefix.raw];
-      if (lines.any(_PrefixLine._separator.hasMatch)) {
-        if (lines.length < 2 ||
-            !_PrefixLine._separator.hasMatch(lines[1]) ||
-            last > bottom) {
-          throw _unsafeTable;
-        }
-        for (var i = top; i <= bottom; i++) {
-          final item = _row(i);
-          final p = item.prefix;
-          if (item.fenceLine != null ||
-              p.depth > 0 ||
-              p.parent != null ||
-              p.kind != null ||
-              p.indent > 3 ||
-              p.raw.startsWith('\t') ||
-              i < bottom && _eol(item) != nl) {
-            throw _unsafeTable;
-          }
-        }
-        return TableTarget._(
-            TextRange(
-                start: _row(top).start,
-                end: _row(bottom).start + lines.last.length),
-            nl,
-            MarkdownTable.parse(lines),
-            '',
-            '');
+      final target = _existingTable(first);
+      if (target != null) {
+        if (_row(last).start > target.range.end) throw _unsafeTable;
+        return (target, first);
       }
     }
     if (!selection.isCollapsed) {
@@ -262,10 +293,23 @@ extension TableFormatting on MarkdownFormatting {
     if (pos > row.start && pos < lineEnd) {
       if (row.blocked ||
           row.body != row.start ||
-          _parse(row.content).at(pos - row.start).isNotEmpty) {
+          !row.plain && _parse(row.content).at(pos - row.start).isNotEmpty) {
         throw _ambiguous;
       }
     }
+    return (null, first);
+  }
+
+  TableTarget tableTarget(TextEditingValue value) {
+    final (existing, first) = _tableContext(value);
+    if (existing != null) {
+      existing.table!._checkRenderer();
+      return existing;
+    }
+    final row = _row(first);
+    final nl = _eol(row);
+    final pos = value.selection.extentOffset;
+    final lineEnd = row.start + row.prefix.raw.length;
     final left = _source.substring(row.start, pos);
     final right = _source.substring(pos, lineEnd);
     final before = left.trim().isNotEmpty

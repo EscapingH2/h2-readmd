@@ -632,6 +632,8 @@ class MarkdownFormatting {
   }
 }
 
+enum _Spelling { original, separateRight, separateLeft, stars }
+
 _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
   final line = p.line;
   final atoms = line.atoms;
@@ -739,16 +741,22 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
   // Trying inside/outside existing emphasis handles both **bold *inner***
   // and an italic run nested inside a newly bold selection. Reparse before
   // committing: an adjacent delimiter must not restyle unselected prose.
-  // If closing and opening emphasis would join into a single star run,
-  // try a different delimiter for the new run. The same parser round-trip
-  // below must validate every atom, including neighbours outside the edit.
+  // A collision can be separated on either side. Underscores at a word
+  // boundary may work where intraword underscores on the other side cannot.
+  // After removal an existing underscore may itself become intraword.
   final alternatives =
       (format == InlineFormat.bold || format == InlineFormat.italic) &&
           original.contains('*');
-  for (final (outer, separate) in [
-    (true, false),
-    (false, false),
-    if (alternatives) ...[(false, true), (true, true)],
+  for (final (outer, spelling) in [
+    (true, _Spelling.original),
+    if (!remove) (false, _Spelling.original),
+    if (alternatives) ...[
+      (false, _Spelling.separateRight),
+      if (!remove) (true, _Spelling.separateRight),
+      (false, _Spelling.separateLeft),
+      if (!remove) (true, _Spelling.separateLeft),
+    ],
+    if (remove && original.contains('_')) (false, _Spelling.stars),
   ]) {
     final added = _Tag(format, format.marker, -1);
     final stacks = <List<_Tag>>[];
@@ -809,6 +817,9 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
               (reconnect &&
                   stack[common].format != InlineFormat.code &&
                   stack[common].format == open[common].format))) {
+        // Continue tracking the right-hand run after joining two tags.
+        // Keep the original closing delimiter paired with its opener.
+        open[common] = stack[common];
         common++;
       }
       final afterStar = open.length > common
@@ -820,11 +831,15 @@ _Edit _rewrite(_Part p, InlineFormat format, bool remove) {
       }
       for (final t in stack.skip(common)) {
         var marker = t.marker;
-        if (separate &&
-            afterStar &&
-            open.length == common &&
-            marker.startsWith('*')) {
+        final separate = switch (spelling) {
+          _Spelling.separateRight => afterStar && open.length == common,
+          _Spelling.separateLeft => j == 0 && open.isEmpty,
+          _ => false,
+        };
+        if (separate && marker.startsWith('*')) {
           marker = '_' * marker.length;
+        } else if (spelling == _Spelling.stars && marker.startsWith('_')) {
+          marker = '*' * marker.length;
         }
         var pad = '';
         if (t.format == InlineFormat.code) {
